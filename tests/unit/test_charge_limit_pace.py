@@ -43,11 +43,11 @@ class TestRateZonesAt:
         assert Direction.DISCHARGE.rate_zones_at(7.0) is Direction.DISCHARGE.rate_zones
 
     def test_7a_below_the_plateau_matches_29_11(self):
-        # 29.11.2026 at 7 A: 10->50% in 148 min.
-        minutes = Direction.CHARGE.seconds_for_soc_traversal(10.0, 50.0, 7.0) / 60
-        assert minutes == pytest.approx(150.0)
-        assert minutes > 2.9 * (
-            Direction.CHARGE.seconds_for_soc_traversal(10.0, 50.0) / 60
+        # 29.11.2026 at 7 A, the battery steady at -2.08 kW: 17->50% in 114 min.
+        minutes = Direction.CHARGE.seconds_for_soc_traversal(17.0, 50.0, 7.0) / 60
+        assert minutes == pytest.approx(115.5)
+        assert minutes > 2.75 * (
+            Direction.CHARGE.seconds_for_soc_traversal(17.0, 50.0) / 60
         )
 
     def test_7a_leaves_the_top_to_the_bms_taper(self):
@@ -98,16 +98,16 @@ class TestNightChargeAt7A:
         start_full = _at(7) - timedelta(seconds=full + lead)
         start_cold = _at(7) - timedelta(seconds=cold + lead)
         # 10->100%: 18 A ~2h14m (04:42, inside the old 04-07 window); 7 A
-        # ~5h32m (01:24) — only the 01:00 window holds it.
+        # ~5h12m (01:44) — only the 01:00 window holds it.
         assert _at(4, 30) < start_full < _at(4, 50)
-        assert _at(1, 0) < start_cold < _at(1, 40)
+        assert _at(1, 30) < start_cold < _at(2, 0)
         assert night.should_apply_now(start_cold + timedelta(minutes=1), 10.0, 7.0)
         assert not night.should_apply_now(start_cold + timedelta(minutes=1), 10.0)
 
 
 class TestLimitedChargeKwhPerH:
-    def test_7a_takes_about_1_8_kwh_per_hour(self):
-        assert limited_charge_kwh_per_h(7.0) == pytest.approx(1.84)
+    def test_7a_takes_about_2_kwh_per_hour(self):
+        assert limited_charge_kwh_per_h(7.0) == pytest.approx(1.971, abs=0.001)
 
     @pytest.mark.parametrize("limit", [None, 1.0, 18.0])
     def test_no_cap_without_a_slowing_limit(self, limit):

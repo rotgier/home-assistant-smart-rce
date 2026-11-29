@@ -11,14 +11,15 @@ from ..ems_operation import EmsMode
 # The CHARGE zones below the BMS plateau were measured at the BMS's full
 # charge current limit (18 A). A cold battery (below ~22 °C) gets 7 A instead
 # (I-II 2025, I-II 2026, 28-29.11.2026), and below the plateau the pace then
-# follows the current: 29.11.2026 at 7 A, 10->50% took 148 min - 222 s/pp
-# against 75 at 18 A (21->50%: 207 s/pp; 13-15% stalls ~17 min, as in the
-# BMS's calibration zone). Scaled inversely with the limit, rounded up as the
-# zones are: a charge that starts early still finishes. Above the plateau the
-# BMS tapers the current by itself at any limit, and the zones already hold
-# that pace. home-assistant-ops plans/handoff-forecast-improvements-8.md.
+# follows the current: 29.11.2026 at 7 A, with PV at 5-6.5 kW and the battery
+# steady at -2.08 kW (11:30-13:24), 17->50% took 114 min - 207 s/pp against 75
+# at 18 A (before 11:30 the sun, not the BMS, held the charge back). Scaled
+# inversely with the limit, rounded up to 210 s/pp at 7 A as the zones are: a
+# charge that starts early still finishes. Above the plateau the BMS tapers
+# the current by itself at any limit, and the zones already hold that pace.
+# home-assistant-ops plans/handoff-forecast-improvements-8.md.
 FULL_CHARGE_LIMIT_A: Final[float] = 18.0
-_LIMITED_PACE_AMP_SEC_PER_PP: Final[float] = 7.0 * 225.0
+_LIMITED_PACE_AMP_SEC_PER_PP: Final[float] = 7.0 * 210.0
 _LIMITED_BELOW_SOC: Final[float] = 89.0
 # The limit reads 0 A for a moment at times (29.11.2026 06:13) and goes
 # unavailable on an inverter trip: neither is a pace.
@@ -200,7 +201,7 @@ def limited_charge_kwh_per_h(charge_limit_a: float | None) -> float | None:
     """Return the most the battery takes per hour below the plateau at the limit.
 
     None when the limit does not slow the charge (`rate_zones_at`): the
-    callers then keep their full-pace figures. 7 A: ~1.84 kWh/h.
+    callers then keep their full-pace figures. 7 A: ~1.97 kWh/h.
     """
     zones = Direction.CHARGE.rate_zones_at(charge_limit_a)
     if zones is Direction.CHARGE.rate_zones:

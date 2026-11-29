@@ -104,7 +104,7 @@ class DayOffChargeDecision:
         """Value every variant; keep `in_force` (or `S0`) unless beaten by the bar.
 
         `charge_kwh_per_h`: the most a cold battery takes from PV per hour
-        (7 A: ~1.8 kWh) — a later start then stores less (user's decision
+        (7 A: ~2 kWh) — a later start then stores less (user's decision
         29.11.2026); None: `MAX_KWH_PER_H`.
         """
         take = MAX_KWH_PER_H if charge_kwh_per_h is None else charge_kwh_per_h

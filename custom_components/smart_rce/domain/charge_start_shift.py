@@ -162,7 +162,7 @@ def find_candidate_at(
     when that start strikes — the PV charge outlook starts from the T1 reserve
     with the margin of the start's hour (more at 08:00 than later).
     `charge_limit_a`: a cold battery's BMS limit — it stores only part of a
-    strong surplus (7 A: ~1.8 kWh/h), so a start has to come earlier
+    strong surplus (7 A: ~2 kWh/h), so a start has to come earlier
     (user's decision 29.11.2026).
     """
     cap = limited_charge_kwh_per_h(charge_limit_a)
