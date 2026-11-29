@@ -223,7 +223,7 @@ class TestPace:
 
         soc = 52.0
         for _ in range(60):
-            soc = _advance(Direction.CHARGE, soc, 100.0)
+            soc = _advance(Direction.CHARGE.rate_zones, soc, 100.0)
         # 25.11.2026 15:00-16:00 reached 90% (89 at 15:46, 90 at 15:57);
         # stepping each minute at its starting pace had it at ~95%.
         assert 90.0 <= soc <= 93.0
@@ -236,7 +236,7 @@ class TestPace:
 
         soc = 100.0
         for _ in range(60):
-            soc = _advance(Direction.DISCHARGE, soc, 40.0)
+            soc = _advance(Direction.DISCHARGE.rate_zones, soc, 40.0)
         assert soc == pytest.approx(52.0, abs=0.5)  # 25.11.2026: 100 -> 52
 
 
@@ -385,7 +385,7 @@ def _service(  # noqa: PLR0913 — the test's knobs
         battery_schedule_service=service,
         is_workday_today=workday,
         is_workday_tomorrow=workday_tomorrow,
-        last_input_state=SimpleNamespace(battery_soc=soc),
+        last_input_state=SimpleNamespace(battery_soc=soc, battery_charge_limit=None),
         rce_prices=SimpleNamespace(
             rce_prices=SimpleNamespace(
                 today=RceDayPrices(None, day, _net(rce)), tomorrow=tomorrow

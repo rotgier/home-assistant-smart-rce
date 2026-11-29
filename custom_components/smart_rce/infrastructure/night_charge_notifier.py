@@ -1,7 +1,7 @@
 """Reports the workday night charge to Telegram: a preview and the latched decision.
 
 21:06 (after the evening plan's 21:05 run) — tomorrow's morning, as planned so
-far; 04:01 (the night charge starts at 04:00 and the dear-day choice latches) —
+far; 04:01 (the dear-day choice latched at the night window's start) —
 today's, as it will run. Text only, no call (user's decision 19.11.2026).
 
 No line may begin with "start" — CallMeBot's firewall answers 403 (see
@@ -57,12 +57,12 @@ class NightChargeNotifier:
 
 def render(report: NightChargeReport) -> str:
     """Message text: the decision first, then why, then the morning sale."""
+    start, end = report.window
     when = (
-        f"Dziś {report.day:%d.%m} (zatrzaśnięte o 04:00)"
+        f"Dziś {report.day:%d.%m} (zatrzaśnięte o {start:%H:%M})"
         if report.latched
         else f"Jutro {report.day:%d.%m} (zapowiedź)"
     )
-    start, end = report.window
     lines = [
         f"🔋 {when}: noc ładuje do {report.target}%",
         *_why(report),

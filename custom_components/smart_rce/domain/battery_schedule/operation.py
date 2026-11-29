@@ -24,6 +24,8 @@ class BatteryScheduleInput:
     is_workday: bool | None = None
     # Tomorrow's calendar: the evening preview of tomorrow morning's runs.
     is_workday_tomorrow: bool | None = None
+    # BMS charge current limit (A): a cold battery charges slower.
+    battery_charge_limit: float | None = None
 
 
 @dataclass(frozen=True)

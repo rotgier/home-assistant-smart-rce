@@ -166,6 +166,7 @@ class T3PeakService:
             charge_end_minute=charge.end.hour * 60 + charge.end.minute,
             t2_hours=range(t2.start, t2.stop),
             t2_buy=(rates.energy[Zone.T2] + rates.distribution[Zone.T2]) * VAT,
+            charge_limit_a=self._charge_limit(),
         )
 
     def _evaluate_day_off(
@@ -211,6 +212,7 @@ class T3PeakService:
             soc=soc,
             sell_hour=sell,
             moved_value=self._moved_value(prices, hours, sell),
+            charge_limit_a=self._charge_limit(),
         )
 
     def _moved_value(
@@ -227,6 +229,11 @@ class T3PeakService:
         )
         buy = hours[sell].buy_energy + hours[sell].buy_distribution
         return max([buy, *(hours[h].rce_gross for h in clearing)])
+
+    def _charge_limit(self) -> float | None:
+        """Return the BMS charge current limit now (A); None before the first tick."""
+        state = self._ems.last_input_state
+        return state.battery_charge_limit if state is not None else None
 
     def _preview_tomorrow(self, now: datetime) -> None:
         """Tomorrow's plan for the chart, once its prices are out; never latched."""

@@ -4,8 +4,25 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+from typing import Final
 
 from ..ems_operation import EmsMode
+
+# The CHARGE zones below the BMS plateau were measured at the BMS's full
+# charge current limit (18 A). A cold battery (below ~22 °C) gets 7 A instead
+# (I-II 2025, I-II 2026, 28-29.11.2026), and below the plateau the pace then
+# follows the current: 29.11.2026 at 7 A, 10->50% took 148 min - 222 s/pp
+# against 75 at 18 A (21->50%: 207 s/pp; 13-15% stalls ~17 min, as in the
+# BMS's calibration zone). Scaled inversely with the limit, rounded up as the
+# zones are: a charge that starts early still finishes. Above the plateau the
+# BMS tapers the current by itself at any limit, and the zones already hold
+# that pace. home-assistant-ops plans/handoff-forecast-improvements-8.md.
+FULL_CHARGE_LIMIT_A: Final[float] = 18.0
+_LIMITED_PACE_AMP_SEC_PER_PP: Final[float] = 7.0 * 225.0
+_LIMITED_BELOW_SOC: Final[float] = 89.0
+# The limit reads 0 A for a moment at times (29.11.2026 06:13) and goes
+# unavailable on an inverter trip: neither is a pace.
+_MIN_CREDIBLE_LIMIT_A: Final[float] = 2.0
 
 
 @dataclass(frozen=True)
@@ -119,14 +136,53 @@ class Direction(Enum):
     def is_charge(self) -> bool:
         return self.name == "CHARGE"
 
-    def seconds_for_soc_traversal(self, start_soc: float, end_soc: float) -> float:
+    def seconds_for_soc_traversal(
+        self, start_soc: float, end_soc: float, charge_limit_a: float | None = None
+    ) -> float:
         """Sum sec_per_pp across rate zones covering the SoC traversal start→end.
 
         Direction-agnostic — internally normalizes to [low, high] so callers
         can pass `(current_soc, target_soc)` regardless of charge/discharge.
         Returns 0 when start == end. SoC outside zone coverage contributes 0.
+        `charge_limit_a`: the BMS charge current limit now (see
+        `rate_zones_at`).
         """
-        low, high = min(start_soc, end_soc), max(start_soc, end_soc)
-        if low >= high:
-            return 0.0
-        return sum(z.overlap_seconds(low, high) for z in self.rate_zones)
+        return traversal_seconds(self.rate_zones_at(charge_limit_a), start_soc, end_soc)
+
+    def rate_zones_at(
+        self, charge_limit_a: float | None = None
+    ) -> tuple[RateZone, ...]:
+        """Return the zones at the BMS charge current limit `charge_limit_a`.
+
+        CHARGE below the plateau slows down under a limit lower than the one
+        the zones were measured at; everything else (DISCHARGE, the top, an
+        unknown or full limit) is `rate_zones` unchanged.
+        """
+        if (
+            not self.is_charge
+            or charge_limit_a is None
+            or charge_limit_a < _MIN_CREDIBLE_LIMIT_A
+            or charge_limit_a >= FULL_CHARGE_LIMIT_A
+        ):
+            return self.rate_zones
+        limited = _LIMITED_PACE_AMP_SEC_PER_PP / charge_limit_a
+        zones: list[RateZone] = []
+        for zone in self.rate_zones:
+            if zone.soc_from >= _LIMITED_BELOW_SOC:
+                zones.append(zone)
+                continue
+            split = min(zone.soc_to, _LIMITED_BELOW_SOC)
+            zones.append(RateZone(zone.soc_from, split, max(zone.sec_per_pp, limited)))
+            if split < zone.soc_to:
+                zones.append(RateZone(split, zone.soc_to, zone.sec_per_pp))
+        return tuple(zones)
+
+
+def traversal_seconds(
+    zones: tuple[RateZone, ...], start_soc: float, end_soc: float
+) -> float:
+    """Seconds to move SoC start→end through `zones`, either direction."""
+    low, high = min(start_soc, end_soc), max(start_soc, end_soc)
+    if low >= high:
+        return 0.0
+    return sum(z.overlap_seconds(low, high) for z in zones)

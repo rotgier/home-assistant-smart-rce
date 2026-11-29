@@ -322,9 +322,10 @@ class TestService:
     def test_before_the_night_charge_the_choice_follows_the_battery(self):
         dear = SimpleNamespace(dear_day=True, target=100)
         latch: dict = {}
-        assert _service(6.0, floor=dear, soc=22.0, now=_at(2, 0), latch=latch) is None
+        # The night window opens at 01:00 (user's decision 29.11.2026).
+        assert _service(6.0, floor=dear, soc=22.0, now=_at(0, 0), latch=latch) is None
         assert latch == {}
-        assert _service(6.0, floor=dear, soc=99.0, now=_at(3, 0), latch=latch)
+        assert _service(6.0, floor=dear, soc=99.0, now=_at(0, 30), latch=latch)
 
     def test_a_dear_day_without_the_battery_reading_keeps_the_night_charge(self):
         dear = SimpleNamespace(dear_day=True, target=100)

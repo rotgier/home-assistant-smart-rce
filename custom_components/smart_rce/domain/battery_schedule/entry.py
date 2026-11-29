@@ -13,7 +13,7 @@ from enum import Enum, StrEnum
 from typing import Any, Final
 
 from ..ems_operation import EmsOperation
-from .direction import Direction, RateZone
+from .direction import Direction, RateZone, traversal_seconds
 from .operation import BatteryOperation
 
 
@@ -137,7 +137,12 @@ class BatteryScheduleEntry:
 
     # ─── Predicates (window + target + lifecycle) ───
 
-    def should_apply_now(self, now: datetime, current_soc: float) -> bool:
+    def should_apply_now(
+        self,
+        now: datetime,
+        current_soc: float,
+        charge_limit_a: float | None = None,
+    ) -> bool:
         """Whether orchestrator should actively engage EMS mode at `now`.
 
         Returns False if:
@@ -169,7 +174,7 @@ class BatteryScheduleEntry:
         # margin against the rate model running slow).
         return (
             self._sec_until_end(now)
-            <= self.time_to_complete_at(current_soc)
+            <= self.time_to_complete_at(current_soc, charge_limit_a)
             + self.kind.profile.delayed_lead_sec
         )
 
@@ -191,8 +196,13 @@ class BatteryScheduleEntry:
         end_dt = datetime.combine(now.date(), self.end, tzinfo=now.tzinfo)
         return (end_dt - now).total_seconds()
 
-    def time_to_complete_at(self, current_soc: float) -> float:
+    def time_to_complete_at(
+        self, current_soc: float, charge_limit_a: float | None = None
+    ) -> float:
         """Seconds needed to reach target_soc via zone-aware rate model.
+
+        `charge_limit_a`: the BMS charge current limit now — a cold battery
+        charges slower (`Direction.rate_zones_at`).
 
         Delegates to `direction.seconds_for_soc_traversal` — direction-agnostic
         since it normalizes start/end internally. Returns 0 if already at target.
@@ -203,7 +213,9 @@ class BatteryScheduleEntry:
         """
         if self.soc_target_reached(current_soc):
             return 0.0
-        return self.kind.profile.seconds_for_soc_traversal(current_soc, self.target_soc)
+        return self.kind.profile.seconds_for_soc_traversal(
+            current_soc, self.target_soc, charge_limit_a
+        )
 
     def disengage_reason(self, now: datetime, soc: float) -> DisengageReason | None:
         """Return None if entry should keep engaging; otherwise the reason to stop.
@@ -330,14 +342,15 @@ class SlotProfile:
             return self.day_off_notification_level
         return self.notification_level
 
-    def seconds_for_soc_traversal(self, start_soc: float, end_soc: float) -> float:
+    def seconds_for_soc_traversal(
+        self, start_soc: float, end_soc: float, charge_limit_a: float | None = None
+    ) -> float:
         """Seconds to move SoC start→end at this kind's rate model."""
         if self.rate_zones is None:
-            return self.direction.seconds_for_soc_traversal(start_soc, end_soc)
-        low, high = min(start_soc, end_soc), max(start_soc, end_soc)
-        if low >= high:
-            return 0.0
-        return sum(z.overlap_seconds(low, high) for z in self.rate_zones)
+            return self.direction.seconds_for_soc_traversal(
+                start_soc, end_soc, charge_limit_a
+            )
+        return traversal_seconds(self.rate_zones, start_soc, end_soc)
 
 
 # Lead for a DELAYED_TO_END start: 4 min ~ 3 pp of charge, or of discharge
@@ -386,8 +399,11 @@ class SlotKind(Enum):
         direction=Direction.CHARGE,
         notification_level=NotificationLevel.NORMAL,
         # Workdays only (gated in `BatterySchedule`): 07:00 opens T1. A full
-        # 10->100% charge takes ~2h48m, so 04:00 always leaves enough room.
-        default_window=(time(4, 0), time(7, 0)),
+        # 10->100% charge takes ~2h48m at 18 A but ~5h at the 7 A a cold
+        # battery gets (29.11.2026), so the window opens at 01:00 — still T3,
+        # and DELAYED_TO_END starts as late as the pace allows (user's
+        # decision 29.11.2026; until then 04:00).
+        default_window=(time(1, 0), time(7, 0)),
         # Fallback only — used when neither a fresh nor a remembered forecast
         # target exists for the day.
         default_target_soc=60.0,

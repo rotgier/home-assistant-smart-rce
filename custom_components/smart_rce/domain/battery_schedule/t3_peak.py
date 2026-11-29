@@ -50,7 +50,7 @@ from datetime import date, time
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from ..charge_curve import kwh_per_pp
-from .direction import Direction
+from .direction import Direction, RateZone, traversal_seconds
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -187,9 +187,16 @@ class T3PeakEvaluation:
         charge_end_minute: int,
         t2_hours: Sequence[int],
         t2_buy: float,
+        charge_limit_a: float | None = None,
     ) -> T3PeakEvaluation:
-        """Value both variants against the normal afternoon from `soc` at 13:00."""
-        sim = _Afternoon(hours, _FIRST_HOUR, t2_start, charge_end_minute)
+        """Value both variants against the normal afternoon from `soc` at 13:00.
+
+        `charge_limit_a`: the BMS charge current limit now — the afternoon's
+        charges run at its pace.
+        """
+        sim = _Afternoon(
+            hours, _FIRST_HOUR, t2_start, charge_end_minute, charge_limit_a
+        )
         baseline = sim.run(soc, sim.normal)
         dearest_t2 = max(hours[h].rce_gross for h in t2_hours)
         moved_value = max(dearest_t2, t2_buy)
@@ -246,6 +253,7 @@ class T3PeakEvaluation:
         soc: float,
         sell_hour: int,
         moved_value: float,
+        charge_limit_a: float | None = None,
     ) -> T3PeakEvaluation:
         """Value a day off's sale in `sell_hour` from `soc` at the hour before it.
 
@@ -255,7 +263,7 @@ class T3PeakEvaluation:
         planned sale hours).
         """
         start = sell_hour - 1
-        sim = _Afternoon(hours, start, sell_hour + 1, start * 60)
+        sim = _Afternoon(hours, start, sell_hour + 1, start * 60, charge_limit_a)
         baseline = sim.run(soc, sim.idle)
         charge_to = (
             T3PeakPlan.DAY_OFF_CHARGE_TO if soc < T3PeakPlan.DAY_OFF_CHARGE_TO else None
@@ -355,17 +363,19 @@ class _Afternoon:
         start_hour: int,
         end_hour: int,
         charge_end_minute: int,
+        charge_limit_a: float | None,
     ) -> None:
         self._hours = hours
         self._start = start_hour
         self._t2 = end_hour
         self._charge_end = charge_end_minute
+        self._charge_zones = Direction.CHARGE.rate_zones_at(charge_limit_a)
 
     def normal(self, minute: int, soc: float) -> _Mode:
         """CHARGE_AFTERNOON DELAYED_TO_END: start when the time left just suffices."""
         if minute >= self._charge_end:
             return "idle", 0.0
-        need = Direction.CHARGE.seconds_for_soc_traversal(soc, _FULL)
+        need = traversal_seconds(self._charge_zones, soc, _FULL)
         left = (self._charge_end - minute) * 60
         return ("charge", _FULL) if left <= need + _LEAD_SEC else ("idle", 0.0)
 
@@ -403,7 +413,7 @@ class _Afternoon:
         """Lowest SoC from which a charge from `from_minute` reaches `end_soc` in time."""
         budget = (self._charge_end - from_minute) * 60 - _LEAD_SEC
         for soc in range(T3PeakPlan.FLOOR, end_soc):
-            if Direction.CHARGE.seconds_for_soc_traversal(soc, end_soc) <= budget:
+            if traversal_seconds(self._charge_zones, soc, end_soc) <= budget:
                 return soc
         return end_soc
 
@@ -415,13 +425,13 @@ class _Afternoon:
             house = (hour.surplus_kwh - hour.deficit_kwh) / 60
             mode, target = plan(minute, soc)
             if mode == "sell" and soc > target:
-                step = soc - _advance(Direction.DISCHARGE, soc, target)
+                step = soc - _advance(Direction.DISCHARGE.rate_zones, soc, target)
                 out = step * kwh_per_pp(soc) * _ROUND_TRIP
                 grid[minute // 60] += out + house
                 given += out
                 soc -= step
             elif mode == "charge" and soc < target:
-                step = _advance(Direction.CHARGE, soc, target) - soc
+                step = _advance(self._charge_zones, soc, target) - soc
                 taken = step * kwh_per_pp(soc)
                 grid[minute // 60] += house - taken
                 bought += taken
@@ -439,7 +449,7 @@ class _Afternoon:
         return _Run(value_zl=value, end_soc=soc, given_kwh=given, bought_kwh=bought)
 
 
-def _advance(direction: Direction, soc: float, limit: float) -> float:
+def _advance(zones: tuple[RateZone, ...], soc: float, limit: float) -> float:
     """SoC after one minute toward `limit`, zone by zone.
 
     A minute that crosses a zone edge runs the rest of it at the next zone's
@@ -452,7 +462,7 @@ def _advance(direction: Direction, soc: float, limit: float) -> float:
     while left > 0 and (soc < limit if up else soc > limit):
         zone = next(
             z
-            for z in direction.rate_zones
+            for z in zones
             if (z.soc_from <= soc < z.soc_to if up else z.soc_from < soc <= z.soc_to)
         )
         edge = min(zone.soc_to, limit) if up else max(zone.soc_from, limit)

@@ -287,7 +287,7 @@ class TestPersistence:
         auto = restored.today_entry_for(SlotKind.CHARGE_MORNING_AUTO)
         assert (auto.enabled, auto.start, auto.end, auto.target_soc) == (
             False,
-            time(4, 0),
+            time(1, 0),
             time(7, 0),
             60.0,
         )

@@ -519,6 +519,7 @@ class BatterySchedule:
         *,
         is_workday: bool | None,
         day: date | None = None,
+        charge_limit_a: float | None = None,
     ) -> list[UpcomingRun]:
         """List the auto-slot runs still ahead on `day` (default today), in window order.
 
@@ -554,7 +555,12 @@ class BatterySchedule:
                 soc = entry.target_soc
                 continue
             run = self._upcoming_run(
-                entry, now, day, soc, always=self._is_t3_pre_charge(entry, day)
+                entry,
+                now,
+                day,
+                soc,
+                always=self._is_t3_pre_charge(entry, day),
+                charge_limit_a=charge_limit_a,
             )
             if run is not None:
                 runs.append(run)
@@ -616,6 +622,7 @@ class BatterySchedule:
         soc: float,
         *,
         always: bool = False,
+        charge_limit_a: float | None = None,
     ) -> UpcomingRun | None:
         if not entry.enabled or not (always or entry.needs_run_from(soc)):
             return None
@@ -625,7 +632,10 @@ class BatterySchedule:
         window_start = datetime.combine(day, entry.start, tzinfo=now.tzinfo)
         start = window_start
         if entry.behavior == SlotBehavior.DELAYED_TO_END:
-            lead = entry.time_to_complete_at(soc) + entry.kind.profile.delayed_lead_sec
+            lead = (
+                entry.time_to_complete_at(soc, charge_limit_a)
+                + entry.kind.profile.delayed_lead_sec
+            )
             start = max(window_start, end - timedelta(seconds=lead))
         return UpcomingRun(
             slot=entry.kind,
@@ -715,7 +725,12 @@ class BatterySchedule:
     # ─── compute_operation — pure decision function w/ aggregate state mutations ───
 
     def compute_operation(
-        self, now: datetime, current_soc: float, *, is_workday: bool | None = None
+        self,
+        now: datetime,
+        current_soc: float,
+        *,
+        is_workday: bool | None = None,
+        charge_limit_a: float | None = None,
     ) -> tuple[BatteryOperation, list[BatteryScheduleEvent]]:
         """Decide BatteryOperation + emit domain events for what changed.
 
@@ -735,6 +750,8 @@ class BatterySchedule:
         remembered morning target (see `_effective_entry`), and stay out on a
         day `is_workday` reports as off. Unknown (None) counts as a workday:
         a needless charge costs only round-trip losses, a missed one a T1 hour.
+        `charge_limit_a` (the BMS charge current limit) paces DELAYED_TO_END
+        charges.
         """
         events: list[BatteryScheduleEvent] = []
 
@@ -791,7 +808,9 @@ class BatterySchedule:
             # Fall through — another slot might be ready to engage immediately.
 
         # 4. Find highest-precedence slot that should engage NOW.
-        engaging_entry = self._find_engaging_entry(now, current_soc, is_workday)
+        engaging_entry = self._find_engaging_entry(
+            now, current_soc, is_workday, charge_limit_a
+        )
         if engaging_entry is not None:
             events.append(
                 SlotEngaged(
@@ -849,14 +868,22 @@ class BatterySchedule:
                 return
 
     def _find_engaging_entry(
-        self, now: datetime, current_soc: float, is_workday: bool | None
+        self,
+        now: datetime,
+        current_soc: float,
+        is_workday: bool | None,
+        charge_limit_a: float | None,
     ) -> BatteryScheduleEntry | None:
         candidates = [
             self._effective_entry(k, now.date(), now)
             for k in SlotKind.by_precedence()
             if self._takes_part(k, now.date(), is_workday)
         ]
-        engaging = [e for e in candidates if e.should_apply_now(now, current_soc)]
+        engaging = [
+            e
+            for e in candidates
+            if e.should_apply_now(now, current_soc, charge_limit_a)
+        ]
         return engaging[-1] if engaging else None
 
     def _takes_part(self, kind: SlotKind, day: date, is_workday: bool | None) -> bool:

@@ -131,6 +131,7 @@ class Ems:
                 battery_soc=state.battery_soc,
                 is_workday=state.is_workday,
                 is_workday_tomorrow=state.is_workday_tomorrow,
+                battery_charge_limit=state.battery_charge_limit,
             )
         )
 

@@ -129,6 +129,7 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         # runs take part on the plan day.
         self._last_is_workday: bool | None = None
         self._last_is_workday_tomorrow: bool | None = None
+        self._last_charge_limit: float | None = None
         # Last SoC seen by `update` — the start point of the runs ahead.
         self._last_soc: float | None = None
         # LIVE+EXTRAP reserve — observation only, nothing acts on it yet.
@@ -151,13 +152,17 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         """
         self._last_is_workday = input.is_workday
         self._last_is_workday_tomorrow = input.is_workday_tomorrow
+        self._last_charge_limit = input.battery_charge_limit
         if input.battery_soc is None:
             return self._make_result(self._last_op)
         self._last_soc = input.battery_soc
 
         # ─── Domain logic — aggregate decides operation + emits events ───
         op, events = self._repo.schedule.compute_operation(
-            self._clock(), input.battery_soc, is_workday=input.is_workday
+            self._clock(),
+            input.battery_soc,
+            is_workday=input.is_workday,
+            charge_limit_a=input.battery_charge_limit,
         )
 
         # ─── Persistence — repo save_if_changed checks dict equality internally ───
@@ -547,6 +552,7 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
                 else self._last_is_workday_tomorrow
             ),
             day=day,
+            charge_limit_a=self._last_charge_limit,
         )
 
     def evening_windows_on(self, day: date) -> list[BatteryScheduleEntry]:
