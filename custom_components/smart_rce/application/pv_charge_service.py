@@ -158,7 +158,13 @@ class PvChargeService:
         return PvChargeForecast(
             begin,
             begin_soc,
-            charge_milestones(profile, begin, begin_soc, window_end),
+            charge_milestones(
+                profile,
+                begin,
+                begin_soc,
+                window_end,
+                charge_limit_a=self._ems.pace_charge_limit,
+            ),
             from_now=begin == now_min,
         )
 
@@ -184,7 +190,10 @@ class PvChargeService:
                 self._start_soc(day, begin, soc, profile, now_min, today=today)
             )
 
-        base = find_candidate_at(profile, prices, now_min, to_minutes(s0), need_at)
+        limit = self._ems.pace_charge_limit
+        base = find_candidate_at(
+            profile, prices, now_min, to_minutes(s0), need_at, charge_limit_a=limit
+        )
         return cheaper_later_start(
             profile,
             prices,
@@ -193,6 +202,7 @@ class PvChargeService:
             need_at,
             window_end=window_end,
             held=self._start(day, today=today) if today else None,
+            charge_limit_a=limit,
         ).start
 
     def _prices(self, day: date) -> tuple[float, ...] | None:

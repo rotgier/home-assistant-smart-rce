@@ -47,7 +47,7 @@ from datetime import date, time
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Final
 
-from .battery_schedule.direction import Direction
+from .battery_schedule.direction import Direction, RateZone, limited_charge_kwh_per_h
 from .charge_curve import FULL_SOC, kwh_per_pp, kwh_to_full, pp_below_full
 from .pv_surplus import SLOT_MINUTES
 
@@ -133,9 +133,18 @@ def find_candidate(
     now: int,
     need_kwh: float,
     s0: int,
+    *,
+    charge_limit_a: float | None = None,
 ) -> Candidate:
     """Like `candidate_start`, telling apart "enough" from "earliest, still short"."""
-    return find_candidate_at(profile, hour_prices, now, s0, lambda _start: need_kwh)
+    return find_candidate_at(
+        profile,
+        hour_prices,
+        now,
+        s0,
+        lambda _start: need_kwh,
+        charge_limit_a=charge_limit_a,
+    )
 
 
 def find_candidate_at(
@@ -144,20 +153,26 @@ def find_candidate_at(
     now: int,
     s0: int,
     need_at: Callable[[int], float],
+    *,
+    charge_limit_a: float | None = None,
 ) -> Candidate:
     """Like `find_candidate`, the need taken at each start tried.
 
     `need_at(start)`: energy to full from the level the battery is expected at
     when that start strikes — the PV charge outlook starts from the T1 reserve
     with the margin of the start's hour (more at 08:00 than later).
+    `charge_limit_a`: a cold battery's BMS limit — it stores only part of a
+    strong surplus (7 A: ~1.8 kWh/h), so a start has to come earlier
+    (user's decision 29.11.2026).
     """
+    cap = limited_charge_kwh_per_h(charge_limit_a)
     first = _first_sun_hour(profile, now, s0)
     # No sun before S0: only S0 itself is worth checking.
     lowest = s0 if first is None else min(max(EARLIEST_START, first * 60), s0)
     for start in _starts_latest_first(s0, lowest):
         begin = max(start, now)  # a start already past means "now"
         end = price_window_end(start, hour_prices) * 60
-        if profile.total(begin, end) >= need_at(begin):
+        if profile.takeable(begin, end, cap) >= need_at(begin):
             return Candidate(begin, True)
     # Short even at the earliest start: open from 08:00 regardless of the sun —
     # every kWh caught from PV saves a grid top-up (~0.73 zl vs ~0.15 exported),
@@ -190,6 +205,7 @@ def cheaper_later_start(
     *,
     window_end: int,
     held: int | None = None,
+    charge_limit_a: float | None = None,
 ) -> Candidate:
     """Return `base`, or a later whole-hour start where the battery takes cheaper PV.
 
@@ -216,11 +232,13 @@ def cheaper_later_start(
 
     `need_at(start)`: energy to full at that start, the drain until then
     included — the caller knows the level the battery is left at.
+    `charge_limit_a`: a cold battery's BMS limit (see `find_candidate_at`).
     """
     if not base.enough:
         return base
     deadline = window_end - LATER_FULL_BEFORE_END
-    base_price = _taken_price(profile, hour_prices, base.start, need_at)
+    cap = limited_charge_kwh_per_h(charge_limit_a)
+    base_price = _taken_price(profile, hour_prices, base.start, need_at, charge_limit_a)
     if base_price is None:
         return base
     options: list[tuple[int, float]] = []
@@ -229,12 +247,15 @@ def cheaper_later_start(
         start = hour * 60
         need = need_at(start)
         end = min(price_window_end(start, hour_prices) * 60, deadline)
-        if profile.total(start, end) < LATER_MARGIN * need:
+        if profile.takeable(start, end, cap) < LATER_MARGIN * need:
             continue
         soc = FULL_SOC - pp_below_full(need)
-        if charge_milestones(profile, start, soc, end).full_at is None:
+        milestones = charge_milestones(
+            profile, start, soc, end, charge_limit_a=charge_limit_a
+        )
+        if milestones.full_at is None:
             continue
-        price = _taken_price(profile, hour_prices, start, need_at)
+        price = _taken_price(profile, hour_prices, start, need_at, charge_limit_a)
         bar = base_price if start == held else base_price - LATER_MIN_GAIN
         if price is not None and price <= bar:
             options.append((start, price))
@@ -252,8 +273,10 @@ def _taken_price(
     hour_prices: Sequence[float],
     start: int,
     need_at: Callable[[int], float],
+    charge_limit_a: float | None,
 ) -> float | None:
     """Mean price of the energy the battery takes charging from `start` until full."""
+    zones = Direction.CHARGE.rate_zones_at(charge_limit_a)
     level = FULL_SOC - pp_below_full(need_at(start))
     cost = taken = 0.0
     for minute in range(start, len(hour_prices) * 60):
@@ -261,7 +284,7 @@ def _taken_price(
             break
         slot = profile.slots[minute // SLOT_MINUTES]
         surplus_pp = slot.surplus_kwh / SLOT_MINUTES / kwh_per_pp(level)
-        step = min(surplus_pp, 60 / _charge_sec_per_pp(level), FULL_SOC - level)
+        step = min(surplus_pp, 60 / _charge_sec_per_pp(level, zones), FULL_SOC - level)
         kwh = step * kwh_per_pp(level)
         cost += kwh * hour_prices[minute // 60]
         taken += kwh
@@ -275,6 +298,8 @@ def lowest_soc_the_sun_fills(
     now: int,
     s0: int,
     floor: int,
+    *,
+    charge_limit_a: float | None = None,
 ) -> int:
     """Lowest SoC >= `floor` from which this forecast's start still fills the battery.
 
@@ -283,7 +308,11 @@ def lowest_soc_the_sun_fills(
     100 when not even an almost full battery gets topped up.
     """
     for soc in range(floor, 100):
-        if find_candidate(profile, hour_prices, now, kwh_to_full(soc), s0).enough:
+        need = kwh_to_full(soc)
+        found = find_candidate(
+            profile, hour_prices, now, need, s0, charge_limit_a=charge_limit_a
+        )
+        if found.enough:
             return soc
     return 100
 
@@ -294,9 +323,13 @@ def full_charge_minute(
     soc: float,
     end: int,
     full_soc: float = FULL_SOC,
+    *,
+    charge_limit_a: float | None = None,
 ) -> int | None:
     """Minute of the day the battery is full charging from `start`; None if not by `end`."""
-    return charge_milestones(profile, start, soc, end, full_soc).full_at
+    return charge_milestones(
+        profile, start, soc, end, full_soc, charge_limit_a=charge_limit_a
+    ).full_at
 
 
 def charge_milestones(
@@ -305,6 +338,8 @@ def charge_milestones(
     soc: float,
     end: int,
     full_soc: float = FULL_SOC,
+    *,
+    charge_limit_a: float | None = None,
 ) -> ChargeMilestones:
     """When the battery reaches the plateau level and full charging from `start`.
 
@@ -314,7 +349,10 @@ def charge_milestones(
     BMS plateau and the slow top). Energy per pp from the charge curve.
     `full_soc`: the level that counts as full — 100 for decisions; the
     scoreboard compares the model against the BMS reading of 99%.
+    `charge_limit_a`: a cold battery's BMS limit slows the pace
+    (`Direction.rate_zones_at`).
     """
+    zones = Direction.CHARGE.rate_zones_at(charge_limit_a)
     level = soc
     plateau_at: int | None = start if soc >= PLATEAU_SOC else None
     for minute in range(start, end):
@@ -322,7 +360,7 @@ def charge_milestones(
             return ChargeMilestones(plateau_at, minute, level)
         slot = profile.slots[minute // SLOT_MINUTES]
         surplus_pp = slot.surplus_kwh / SLOT_MINUTES / kwh_per_pp(level)
-        pace_pp = 60 / _charge_sec_per_pp(level)
+        pace_pp = 60 / _charge_sec_per_pp(level, zones)
         level = min(FULL_SOC, level + min(surplus_pp, pace_pp))
         if plateau_at is None and level >= PLATEAU_SOC:
             plateau_at = minute + 1
@@ -330,12 +368,8 @@ def charge_milestones(
     return ChargeMilestones(plateau_at, full_at, level)
 
 
-def _charge_sec_per_pp(soc: float) -> float:
-    return next(
-        z.sec_per_pp
-        for z in Direction.CHARGE.rate_zones
-        if z.soc_from <= soc < z.soc_to
-    )
+def _charge_sec_per_pp(soc: float, zones: tuple[RateZone, ...]) -> float:
+    return next(z.sec_per_pp for z in zones if z.soc_from <= soc < z.soc_to)
 
 
 def guarded_candidate(

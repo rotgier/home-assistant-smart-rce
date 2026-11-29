@@ -177,6 +177,16 @@ class SurplusProfile:
         """Surplus over `[start, end)` minutes of the day."""
         return sum(s.surplus_kwh * s.overlap(start, end) for s in self.slots)
 
+    def takeable(self, start: float, end: float, max_kwh_per_h: float | None) -> float:
+        """Surplus over `[start, end)` a battery taking at most `max_kwh_per_h` stores.
+
+        None: no cap — `total`. The rest of a capped slot goes to the grid.
+        """
+        if max_kwh_per_h is None:
+            return self.total(start, end)
+        cap = max_kwh_per_h * SLOT_MINUTES / 60
+        return sum(min(s.surplus_kwh, cap) * s.overlap(start, end) for s in self.slots)
+
     def remaining(self, start: float, end: float, now: datetime) -> float:
         """Surplus still to come in `[start, end)`, seen from `now`.
 

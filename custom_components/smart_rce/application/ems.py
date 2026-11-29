@@ -45,6 +45,7 @@ from custom_components.smart_rce.application.water_heater_reserved_service impor
 from custom_components.smart_rce.domain.battery_schedule import (
     BatteryOperation,
     BatteryScheduleInput,
+    limited_charge_kwh_per_h,
     pace_charge_limit,
 )
 from custom_components.smart_rce.domain.charge_slots import (
@@ -132,9 +133,7 @@ class Ems:
                 battery_soc=state.battery_soc,
                 is_workday=state.is_workday,
                 is_workday_tomorrow=state.is_workday_tomorrow,
-                battery_charge_limit=pace_charge_limit(
-                    state.battery_charge_limit, state.battery_soc
-                ),
+                battery_charge_limit=self.pace_charge_limit,
             )
         )
 
@@ -388,6 +387,24 @@ class Ems:
         return EveningReplan(
             plan=plan, application=application, for_tomorrow=for_tomorrow
         )
+
+    @property
+    def pace_charge_limit(self) -> float | None:
+        """BMS charge current limit to pace charges by (A); None: the full pace.
+
+        A cold battery gets 7 A instead of 18 (`pace_charge_limit`): the
+        charge slots, the T3 plan, the PV charge start and the day-off rule
+        all count with the slower charge.
+        """
+        state = self.last_input_state
+        if state is None:
+            return None
+        return pace_charge_limit(state.battery_charge_limit, state.battery_soc)
+
+    @property
+    def pace_charge_kwh_per_h(self) -> float | None:
+        """Most the battery takes per hour at `pace_charge_limit`; None: unlimited."""
+        return limited_charge_kwh_per_h(self.pace_charge_limit)
 
     @property
     def is_workday_today(self) -> bool:

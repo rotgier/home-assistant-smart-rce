@@ -268,6 +268,7 @@ def _service(
         morning_charge_floor_for=lambda day: floor,
     )
     ems = SimpleNamespace(
+        pace_charge_limit=None,
         battery_schedule_service=schedule,
         last_input_state=SimpleNamespace(battery_soc=soc),
         is_workday_today=workday,

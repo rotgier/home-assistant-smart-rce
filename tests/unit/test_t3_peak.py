@@ -382,6 +382,7 @@ def _service(  # noqa: PLR0913 — the test's knobs
         else None
     )
     ems = SimpleNamespace(
+        pace_charge_limit=None,
         battery_schedule_service=service,
         is_workday_today=workday,
         is_workday_tomorrow=workday_tomorrow,

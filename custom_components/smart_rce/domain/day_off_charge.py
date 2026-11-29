@@ -99,13 +99,26 @@ class DayOffChargeDecision:
         t2_hour: int,
         discharge_hours: Sequence[int],
         in_force: str | None = None,
+        charge_kwh_per_h: float | None = None,
     ) -> DayOffChargeDecision:
-        """Value every variant; keep `in_force` (or `S0`) unless beaten by the bar."""
+        """Value every variant; keep `in_force` (or `S0`) unless beaten by the bar.
+
+        `charge_kwh_per_h`: the most a cold battery takes from PV per hour
+        (7 A: ~1.8 kWh) — a later start then stores less (user's decision
+        29.11.2026); None: `MAX_KWH_PER_H`.
+        """
+        take = MAX_KWH_PER_H if charge_kwh_per_h is None else charge_kwh_per_h
+
+        def value(key: str, start_hour: int | None) -> VariantValue:
+            return cls._value(
+                key, start_hour, hours, soc, t2_hour, discharge_hours, take
+            )
+
         variants = [
-            cls._value(NONE, None, hours, soc, t2_hour, discharge_hours),
-            cls._value(S0, s0_hour, hours, soc, t2_hour, discharge_hours),
+            value(NONE, None),
+            value(S0, s0_hour),
             *(
-                cls._value(f"from_{h:02d}", h, hours, soc, t2_hour, discharge_hours)
+                value(f"from_{h:02d}", h)
                 for h in range(s0_hour + 1, t2_hour)
                 if hours[h].surplus_kwh > MIN_SURPLUS_KWH
             ),
@@ -126,12 +139,13 @@ class DayOffChargeDecision:
         soc: float,
         t2_hour: int,
         discharge_hours: Sequence[int],
+        charge_kwh_per_h: float,
     ) -> VariantValue:
         room = kwh_to_full(soc)
         charge = [0.0] * len(hours)
         if start_hour is not None:
             for h in range(start_hour, t2_hour):
-                taken = min(hours[h].surplus_kwh, MAX_KWH_PER_H, room)
+                taken = min(hours[h].surplus_kwh, charge_kwh_per_h, room)
                 charge[h] = taken
                 room -= taken
         charged = sum(charge)

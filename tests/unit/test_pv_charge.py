@@ -295,6 +295,7 @@ class TestService:
                 ),
             )
         ems = SimpleNamespace(
+            pace_charge_limit=None,
             last_input_state=SimpleNamespace(battery_soc=soc),
             battery_charge_service=charge,
             battery_schedule_service=SimpleNamespace(

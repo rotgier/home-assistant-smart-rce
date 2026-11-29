@@ -144,6 +144,7 @@ class DayOffChargeService:
             t2_hour=t2,
             discharge_hours=discharge,
             in_force=held.variant if held is not None else None,
+            charge_kwh_per_h=self._ems.pace_charge_kwh_per_h,
         )
         start = decision.start_minute(t2)
         charge.apply_day_off_start(
@@ -203,6 +204,7 @@ class DayOffChargeService:
             t2_hour=t2,
             discharge_hours=discharge,
             in_force=None,
+            charge_kwh_per_h=self._ems.pace_charge_kwh_per_h,
         )
         report = self._report(
             now,

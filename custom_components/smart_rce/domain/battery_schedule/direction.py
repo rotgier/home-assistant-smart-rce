@@ -23,6 +23,8 @@ _LIMITED_BELOW_SOC: Final[float] = 89.0
 # The limit reads 0 A for a moment at times (29.11.2026 06:13) and goes
 # unavailable on an inverter trip: neither is a pace.
 _MIN_CREDIBLE_LIMIT_A: Final[float] = 2.0
+# Energy per pp below the plateau (`charge_curve`, 0.110-0.118).
+_KWH_PER_PP_BELOW_PLATEAU: Final[float] = 0.115
 
 
 @dataclass(frozen=True)
@@ -181,16 +183,29 @@ class Direction(Enum):
 def pace_charge_limit(limit_a: float | None, soc: float | None) -> float | None:
     """Return the BMS limit reading to pace charges by; None = the measured zones.
 
-    Near full the BMS tapers the limit by itself (7 -> 2 -> 1 -> 0 A) and
-    holds 7 A for 1.5-3 h after the battery was full, until a discharge
-    (25-27.11.2026): a reading taken at the top says nothing about a charge
-    from lower down, which a plan (the T3 sale at 13:00) or the chart may
-    simulate after a discharge. Below the plateau the reading is the cap the
-    battery charges at now, whatever the cause.
+    Near full the BMS tapers the limit by itself (7 -> 2 -> 1 -> 0 A): a
+    reading taken at the top says nothing about a charge from lower down,
+    which a plan (the T3 sale at 13:00) or the chart may simulate after a
+    discharge. Below the plateau the reading is how the battery charges now,
+    whatever the cause (user's decision 29.11.2026 — not gated on the
+    battery temperature, though after a full charge the BMS may hold 7 A
+    for 1.5-3 h even warm, 25-27.11.2026).
     """
     if limit_a is None or soc is None or soc >= _LIMITED_BELOW_SOC:
         return None
     return limit_a
+
+
+def limited_charge_kwh_per_h(charge_limit_a: float | None) -> float | None:
+    """Return the most the battery takes per hour below the plateau at the limit.
+
+    None when the limit does not slow the charge (`rate_zones_at`): the
+    callers then keep their full-pace figures. 7 A: ~1.84 kWh/h.
+    """
+    zones = Direction.CHARGE.rate_zones_at(charge_limit_a)
+    if zones is Direction.CHARGE.rate_zones:
+        return None
+    return _KWH_PER_PP_BELOW_PLATEAU * 3600 / zones[0].sec_per_pp
 
 
 def traversal_seconds(

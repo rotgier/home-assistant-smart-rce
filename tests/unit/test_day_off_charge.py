@@ -171,6 +171,7 @@ def _service(
     charge = _Charge()
     prices = tuple((1.25 if 16 <= h < 23 else rce_day) / 1.23 * 1000 for h in range(24))
     ems = SimpleNamespace(
+        pace_charge_kwh_per_h=None,
         is_workday_today=workday,
         last_input_state=SimpleNamespace(battery_soc=soc),
         charge_slots=SimpleNamespace(today_start=time(10), tomorrow_start=time(10)),

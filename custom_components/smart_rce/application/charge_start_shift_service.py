@@ -189,15 +189,19 @@ class ChargeStartShiftService:
         if applied is None:
             return
         current = shift.start if shift is not None else s0_min
+        limit = self._ems.pace_charge_limit
         live = cheaper_later_start(
             applied,
             prices,
             now_min,
-            find_candidate(applied, prices, now_min, need, s0_min),
+            find_candidate(
+                applied, prices, now_min, need, s0_min, charge_limit_a=limit
+            ),
             # Until a later start the battery stays closed and covers the house.
             lambda start: need + applied.deficit(now_min, start),
             window_end=surplus_window_end(now.date()) * 60,
             held=current,
+            charge_limit_a=limit,
         )
         found_extrap = self._extrap_candidate(
             prices, now_min, need, s0_min, EXTRAP_FROM
@@ -244,7 +248,14 @@ class ChargeStartShiftService:
         if profile is None:
             return
         need = kwh_to_full(soc)
-        live = find_candidate(profile, prices, now_min, need, s0_min)
+        live = find_candidate(
+            profile,
+            prices,
+            now_min,
+            need,
+            s0_min,
+            charge_limit_a=self._ems.pace_charge_limit,
+        )
         extrap = self._extrap_candidate(prices, now_min, need, s0_min, REWIND_FROM)
         watch = self._rewind
         if watch is None or watch.day != now.date():
@@ -292,7 +303,14 @@ class ChargeStartShiftService:
         profile = self._applied_profile(PvForecast.EXTRAP_PROPORTIONAL)
         if profile is None:
             return None
-        return find_candidate(profile, prices, now_min, need, s0_min)
+        return find_candidate(
+            profile,
+            prices,
+            now_min,
+            need,
+            s0_min,
+            charge_limit_a=self._ems.pace_charge_limit,
+        )
 
     def _by_pv_variant(
         self, prices: tuple[float, ...], now_min: int, need: float, s0_min: int

@@ -70,6 +70,7 @@ def _setup(soc: float = 20.0, s0: time = time(12, 0)):
     charge = BatteryChargeService(repo=_Repo(), clock=clock, actuator=MagicMock())
     charge.refresh_start_charge(s0, clock.now)
     ems = SimpleNamespace(
+        pace_charge_limit=None,
         battery_charge_service=charge,
         charge_slots=SimpleNamespace(today_start=s0),
         last_input_state=SimpleNamespace(battery_soc=soc),

@@ -163,7 +163,10 @@ class MorningDischargeService:
                 else reserve.value
             )
         )
-        full = full_charge_minute(profile, to_minutes(s0), start_soc, t2 * 60)
+        limit = self._ems.pace_charge_limit
+        full = full_charge_minute(
+            profile, to_minutes(s0), start_soc, t2 * 60, charge_limit_a=limit
+        )
         # The sun charges the battery until the hour it fills in (inclusive).
         refill_end = t2 if full is None else min(t2, -(-full // 60))
         hours = MorningDischargePlan.hours_from(prices, best, s0.hour, refill_end)
@@ -183,7 +186,12 @@ class MorningDischargeService:
             else reserve.value_at(datetime.combine(day, time(hour), tzinfo=now.tzinfo))
         )
         fill = lowest_soc_the_sun_fills(
-            profile, prices.hour_price, (hour + 1) * 60, to_minutes(s0), line
+            profile,
+            prices.hour_price,
+            (hour + 1) * 60,
+            to_minutes(s0),
+            line,
+            charge_limit_a=limit,
         )
         plan = MorningDischargePlan.decide(
             export_threshold=schedule.export_threshold,

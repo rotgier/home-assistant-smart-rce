@@ -29,13 +29,7 @@ from typing import TYPE_CHECKING, Final
 
 from homeassistant.core import callback
 
-from ..domain.battery_schedule import (
-    SlotKind,
-    T3PeakEvaluation,
-    T3PeakHour,
-    T3PeakPlan,
-    pace_charge_limit,
-)
+from ..domain.battery_schedule import SlotKind, T3PeakEvaluation, T3PeakHour, T3PeakPlan
 from ..domain.charge_curve import kwh_per_pp
 from ..domain.evening_plan import EveningPlan
 from ..tariff.rates import VAT, Zone
@@ -172,7 +166,7 @@ class T3PeakService:
             charge_end_minute=charge.end.hour * 60 + charge.end.minute,
             t2_hours=range(t2.start, t2.stop),
             t2_buy=(rates.energy[Zone.T2] + rates.distribution[Zone.T2]) * VAT,
-            charge_limit_a=self._charge_limit(),
+            charge_limit_a=self._ems.pace_charge_limit,
         )
 
     def _evaluate_day_off(
@@ -218,7 +212,7 @@ class T3PeakService:
             soc=soc,
             sell_hour=sell,
             moved_value=self._moved_value(prices, hours, sell),
-            charge_limit_a=self._charge_limit(),
+            charge_limit_a=self._ems.pace_charge_limit,
         )
 
     def _moved_value(
@@ -235,13 +229,6 @@ class T3PeakService:
         )
         buy = hours[sell].buy_energy + hours[sell].buy_distribution
         return max([buy, *(hours[h].rce_gross for h in clearing)])
-
-    def _charge_limit(self) -> float | None:
-        """Return the BMS charge current limit to pace by (A); None: the full pace."""
-        state = self._ems.last_input_state
-        if state is None:
-            return None
-        return pace_charge_limit(state.battery_charge_limit, state.battery_soc)
 
     def _preview_tomorrow(self, now: datetime) -> None:
         """Tomorrow's plan for the chart, once its prices are out; never latched."""

@@ -8,7 +8,21 @@ from custom_components.smart_rce.domain.battery_schedule import (
 )
 from custom_components.smart_rce.domain.battery_schedule.direction import (
     Direction,
+    limited_charge_kwh_per_h,
     pace_charge_limit,
+)
+from custom_components.smart_rce.domain.charge_curve import kwh_to_full
+from custom_components.smart_rce.domain.charge_start_shift import (
+    Candidate,
+    find_candidate,
+)
+from custom_components.smart_rce.domain.day_off_charge import (
+    DayOffChargeDecision,
+    DayOffHour,
+)
+from custom_components.smart_rce.domain.pv_surplus import (
+    SurplusProfile,
+    slots_from_hourly,
 )
 import pytest
 
@@ -89,3 +103,79 @@ class TestNightChargeAt7A:
         assert _at(1, 0) < start_cold < _at(1, 40)
         assert night.should_apply_now(start_cold + timedelta(minutes=1), 10.0, 7.0)
         assert not night.should_apply_now(start_cold + timedelta(minutes=1), 10.0)
+
+
+class TestLimitedChargeKwhPerH:
+    def test_7a_takes_about_1_8_kwh_per_hour(self):
+        assert limited_charge_kwh_per_h(7.0) == pytest.approx(1.84)
+
+    @pytest.mark.parametrize("limit", [None, 1.0, 18.0])
+    def test_no_cap_without_a_slowing_limit(self, limit):
+        assert limited_charge_kwh_per_h(limit) is None
+
+
+class TestPvChargeStartUnderTheLimit:
+    """C (user's decision 29.11.2026): the PV start comes earlier at 7 A."""
+
+    # Cheapest around noon, so S0 sits at 12:00.
+    PRICES = [
+        500, 500, 500, 500, 500, 500, 450, 420, 400, 380, 300, 200,
+        100, 100, 200, 400, 600, 700, 700, 650, 600, 550, 500, 500,
+    ]  # fmt: skip
+
+    def _profile(self) -> SurplusProfile:
+        # Strong midday sun, 6 kWh/h of PV 09-15 (flat 0.9 kWh/h house).
+        pv = dict.fromkeys(range(9, 15), 6.0)
+        return SurplusProfile.build(DAY, slots_from_hourly(pv), None)
+
+    def test_takeable_caps_each_slot(self):
+        profile = self._profile()
+        assert profile.takeable(12 * 60, 14 * 60, None) == profile.total(
+            12 * 60, 14 * 60
+        )
+        assert profile.takeable(12 * 60, 14 * 60, 1.84) == pytest.approx(2 * 1.84)
+
+    def test_a_cold_battery_opens_earlier(self):
+        profile = self._profile()
+        need = kwh_to_full(60.0)  # ~4.6 kWh
+        full = find_candidate(profile, self.PRICES, 7 * 60, need, 12 * 60)
+        cold = find_candidate(
+            profile, self.PRICES, 7 * 60, need, 12 * 60, charge_limit_a=7.0
+        )
+        assert full == Candidate(12 * 60, True)
+        assert cold.start < full.start
+
+
+class TestDayOffUnderTheLimit:
+    def _hours(self) -> list[DayOffHour]:
+        # Flat RCE (0.5 zl), 5 kWh/h of surplus 09-15, evening sale dearer.
+        return [
+            DayOffHour(
+                (5.5 if 9 <= h < 15 else 0.5),
+                0.5,
+                (5.0 if 9 <= h < 15 else 0.0),
+                (0.9 if 16 <= h < 18 else 0.5),
+                0.43,
+                0.10,
+            )
+            for h in range(24)
+        ]
+
+    def test_a_later_start_stores_less_at_7a(self):
+        hours = self._hours()
+
+        def charged(cap: float | None, key: str) -> float:
+            decision = DayOffChargeDecision.decide(
+                DAY,
+                hours,
+                soc=10.0,
+                s0_hour=10,
+                t2_hour=16,
+                discharge_hours=(16, 17),
+                charge_kwh_per_h=cap,
+            )
+            return decision.variant(key).charged_kwh
+
+        assert charged(None, "from_13") == pytest.approx(kwh_to_full(10.0), abs=0.1)
+        # Sun in 13 and 14 only: two capped hours.
+        assert charged(1.84, "from_13") == pytest.approx(2 * 1.84, abs=0.01)
