@@ -178,6 +178,21 @@ class Direction(Enum):
         return tuple(zones)
 
 
+def pace_charge_limit(limit_a: float | None, soc: float | None) -> float | None:
+    """Return the BMS limit reading to pace charges by; None = the measured zones.
+
+    Near full the BMS tapers the limit by itself (7 -> 2 -> 1 -> 0 A) and
+    holds 7 A for 1.5-3 h after the battery was full, until a discharge
+    (25-27.11.2026): a reading taken at the top says nothing about a charge
+    from lower down, which a plan (the T3 sale at 13:00) or the chart may
+    simulate after a discharge. Below the plateau the reading is the cap the
+    battery charges at now, whatever the cause.
+    """
+    if limit_a is None or soc is None or soc >= _LIMITED_BELOW_SOC:
+        return None
+    return limit_a
+
+
 def traversal_seconds(
     zones: tuple[RateZone, ...], start_soc: float, end_soc: float
 ) -> float:

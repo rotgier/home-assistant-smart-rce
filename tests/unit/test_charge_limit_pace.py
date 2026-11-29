@@ -6,7 +6,10 @@ from custom_components.smart_rce.domain.battery_schedule import (
     BatteryScheduleEntry,
     SlotKind,
 )
-from custom_components.smart_rce.domain.battery_schedule.direction import Direction
+from custom_components.smart_rce.domain.battery_schedule.direction import (
+    Direction,
+    pace_charge_limit,
+)
 import pytest
 
 TZ = timezone.utc
@@ -42,6 +45,21 @@ class TestRateZonesAt:
         at_7 = Direction.CHARGE.seconds_for_soc_traversal(20.0, 80.0, 7.0)
         full = Direction.CHARGE.seconds_for_soc_traversal(20.0, 80.0)
         assert full < at_12 < at_7
+
+
+class TestPaceChargeLimit:
+    def test_below_the_plateau_the_reading_paces(self):
+        assert pace_charge_limit(7.0, 30.0) == 7.0
+
+    @pytest.mark.parametrize("soc", [89.0, 95.0, 100.0])
+    def test_near_full_the_reading_is_the_bms_taper(self, soc):
+        # 25.11.2026: full by PV at noon, 7 -> 2 -> 0 A, back to 18 A only
+        # after the 14:00 sale — the T3 plan at 13:00 must not pace by it.
+        assert pace_charge_limit(2.0, soc) is None
+
+    def test_no_reading_or_no_soc(self):
+        assert pace_charge_limit(None, 30.0) is None
+        assert pace_charge_limit(7.0, None) is None
 
 
 class TestNightChargeAt7A:

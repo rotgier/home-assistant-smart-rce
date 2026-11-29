@@ -20,7 +20,7 @@ from .commands import (
     SlotCommand,
     StartOneShotCommand,
 )
-from .direction import Direction, RateZone
+from .direction import Direction, RateZone, pace_charge_limit
 from .entry import (
     BatteryScheduleEntry,
     DisengageReason,
@@ -56,6 +56,7 @@ __all__ = [
     "CancelOneShotCommand",
     "DayRolled",
     "Direction",
+    "pace_charge_limit",
     "MorningDischargeBranch",
     "MorningChargeFloor",
     "MorningDischargePlan",

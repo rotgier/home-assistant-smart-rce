@@ -45,6 +45,7 @@ from custom_components.smart_rce.application.water_heater_reserved_service impor
 from custom_components.smart_rce.domain.battery_schedule import (
     BatteryOperation,
     BatteryScheduleInput,
+    pace_charge_limit,
 )
 from custom_components.smart_rce.domain.charge_slots import (
     DEFAULT_HEATER_RCE_THRESHOLD,
@@ -131,7 +132,9 @@ class Ems:
                 battery_soc=state.battery_soc,
                 is_workday=state.is_workday,
                 is_workday_tomorrow=state.is_workday_tomorrow,
-                battery_charge_limit=state.battery_charge_limit,
+                battery_charge_limit=pace_charge_limit(
+                    state.battery_charge_limit, state.battery_soc
+                ),
             )
         )
 
