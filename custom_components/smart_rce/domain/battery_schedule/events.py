@@ -57,6 +57,20 @@ class SlotDisengaged(BatteryScheduleEvent):
 
 
 @dataclass(frozen=True)
+class T3SaleChecked(BatteryScheduleEvent):
+    """The running T3 sale reached its check level; `cut` = stopped there.
+
+    Reported either way (user's decision 30.11.2026): what the BMS limit was
+    and whether the sale went on.
+    """
+
+    soc: float
+    at: datetime
+    charge_limit_a: float | None
+    cut: bool
+
+
+@dataclass(frozen=True)
 class DayRolled(BatteryScheduleEvent):
     """Midnight crossing detected — tomorrow_* shifted to today_*."""
 

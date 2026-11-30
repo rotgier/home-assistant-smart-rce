@@ -36,6 +36,7 @@ from ..domain.battery_schedule import (
     OneShotStarted,
     SlotDisengaged,
     SlotEngaged,
+    T3SaleChecked,
 )
 from .async_task_runner import AsyncTaskRunner
 
@@ -140,6 +141,23 @@ class BatteryScheduleNotifier:
                     f"{BatteryScheduleNotifier._target_suffix(disengaged.target_soc, disengaged.target_source)}."
                 ),
                 level,
+            )
+        if event_type == "T3SaleChecked":
+            checked = cast("T3SaleChecked", event)
+            limit = (
+                "brak odczytu"
+                if checked.charge_limit_a is None
+                else f"{checked.charge_limit_a:.0f} A"
+            )
+            verdict = (
+                "przerywam sprzedaż, doładowanie rusza od razu"
+                if checked.cut
+                else "sprzedaż trwa dalej"
+            )
+            return (
+                "🔎 T3: kontrola przy 85%",
+                f"SoC={checked.soc:.0f}%, limit BMS {limit}: {verdict}.",
+                NotificationLevel.NORMAL,
             )
         if event_type == "DayRolled":
             return None  # midnight roll — internal only, no telegram

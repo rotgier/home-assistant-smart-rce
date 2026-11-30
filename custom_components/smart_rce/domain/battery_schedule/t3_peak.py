@@ -45,6 +45,7 @@ grid otherwise (HOLD_FOR_T2, DoD 0).
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import date, time
 from typing import TYPE_CHECKING, Any, ClassVar, Final
@@ -106,7 +107,8 @@ class T3PeakPlan:
     day_off: bool = False
     # What the day off's charge before the sale aims at.
     charge_to: int | None = None
-    # The sale was cut short by the reality check (`cut_by`).
+    # The sale reached the check level (`CUT_AT_SOC`), and whether it stopped.
+    checked: bool = False
     cut: bool = False
 
     @property
@@ -153,17 +155,17 @@ class T3PeakPlan:
             f"to {self.target}%, gain {self.gain_zl:+.2f} zl{cut}"
         )
 
-    def cut_by(self, soc: float, charge_limit_a: float | None) -> bool:
-        """Tell whether a running sale stops here: low enough, and the battery slow.
+    def due_check(self, soc: float) -> bool:
+        """Tell whether a running sale has just reached its check level.
 
         A workday sale only — a day off charges nothing after its sale.
         """
-        return (
-            not self.day_off
-            and not self.cut
-            and soc <= self.CUT_AT_SOC
-            and limited_charge_kwh_per_h(charge_limit_a) is not None
-        )
+        return not self.day_off and not self.checked and soc <= self.CUT_AT_SOC
+
+    def checked_at(self, charge_limit_a: float | None) -> T3PeakPlan:
+        """Return the plan checked: cut when the limit slows the charge after it."""
+        cut = limited_charge_kwh_per_h(charge_limit_a) is not None
+        return dataclasses.replace(self, checked=True, cut=cut)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -174,6 +176,7 @@ class T3PeakPlan:
             "gain_zl": self.gain_zl,
             "day_off": self.day_off,
             "charge_to": self.charge_to,
+            "checked": self.checked,
             "cut": self.cut,
         }
 
@@ -188,6 +191,7 @@ class T3PeakPlan:
             gain_zl=float(data["gain_zl"]),
             day_off=bool(data.get("day_off", False)),
             charge_to=int(charge_to) if charge_to is not None else None,
+            checked=bool(data.get("checked", False)),
             cut=bool(data.get("cut", False)),
         )
 

@@ -19,7 +19,6 @@ Eight named slots — four per day (today / tomorrow):
 
 from __future__ import annotations
 
-import dataclasses
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -39,6 +38,7 @@ from .events import (
     OneShotStarted,
     SlotDisengaged,
     SlotEngaged,
+    T3SaleChecked,
 )
 from .morning_charge import MorningChargeFloor
 from .morning_discharge import MorningDischargePlan
@@ -781,7 +781,7 @@ class BatterySchedule:
 
         # 3. Already engaging? Stick until target_reached / window_ended / disabled.
         if self._currently_engaging is not None:
-            cut = self._cut_t3_sale(now.date(), current_soc, charge_limit_a)
+            cut = self._check_t3_sale(now, current_soc, charge_limit_a, events)
             entry = self._effective_entry(self._currently_engaging, now.date(), now)
             disengage_reason = (
                 DisengageReason.CHARGE_LIMIT
@@ -841,23 +841,36 @@ class BatterySchedule:
 
         return BatteryOperation.idle(), events
 
-    def _cut_t3_sale(self, day: date, soc: float, charge_limit_a: float | None) -> bool:
-        """Stop the running T3 sale when the charge after it would not refill.
+    def _check_t3_sale(
+        self,
+        now: datetime,
+        soc: float,
+        charge_limit_a: float | None,
+        events: list[BatteryScheduleEvent],
+    ) -> bool:
+        """Check the running T3 sale once at its level; True when it stops there.
 
-        The cut plan stays for the rest of the day: the sale does not come
-        back, and the afternoon charge refills from the sale's hour on.
+        It stops when the charge after it would not refill (a cold battery).
+        The checked plan stays for the rest of the day: a cut sale does not
+        come back, and the afternoon charge refills from the sale's hour on.
         """
         if self._currently_engaging is not SlotKind.DISCHARGE_T3_PEAK:
             return False
+        day = now.date()
         t3 = self.t3_peak_for(day)
-        if t3 is None or not t3.cut_by(soc, charge_limit_a):
+        if t3 is None or not t3.due_check(soc):
             return False
-        cut = dataclasses.replace(t3, cut=True)
+        checked = t3.checked_at(charge_limit_a)
         if self.t3_peak_latched(day):
-            self._t3_peak_latch = cut
+            self._t3_peak_latch = checked
         else:
-            self._t3_peak[day] = cut
-        return True
+            self._t3_peak[day] = checked
+        events.append(
+            T3SaleChecked(
+                soc=soc, at=now, charge_limit_a=charge_limit_a, cut=checked.cut
+            )
+        )
+        return checked.cut
 
     def _drop_sessions_before(self, day: date) -> None:
         """Forget sessions from earlier days; an open one stays until it closes."""

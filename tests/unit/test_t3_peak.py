@@ -17,6 +17,7 @@ from custom_components.smart_rce.domain.battery_schedule import (
 from custom_components.smart_rce.domain.battery_schedule.events import (
     SlotDisengaged,
     SlotEngaged,
+    T3SaleChecked,
 )
 import pytest
 
@@ -211,6 +212,8 @@ class TestSchedule:
         )
         (ended,) = [e for e in events if isinstance(e, SlotDisengaged)]
         assert ended.reason is DisengageReason.CHARGE_LIMIT
+        (checked,) = [e for e in events if isinstance(e, T3SaleChecked)]
+        assert (checked.charge_limit_a, checked.cut) == (7.0, True)
         assert sch.t3_peak_for(DAY).cut
         # The charge refills at once, the sale does not come back.
         assert sch.currently_engaging is SlotKind.CHARGE_AFTERNOON
@@ -219,8 +222,16 @@ class TestSchedule:
     def test_a_full_limit_lets_the_sale_run_on(self):
         sch = _schedule(_plan(14))
         sch.compute_operation(_at(14, 0), 99.0, is_workday=True)
-        sch.compute_operation(_at(14, 18), 85.0, is_workday=True, charge_limit_a=18.0)
-        sch.compute_operation(_at(14, 25), 80.0, is_workday=True, charge_limit_a=0.0)
+        _, events = sch.compute_operation(
+            _at(14, 18), 85.0, is_workday=True, charge_limit_a=18.0
+        )
+        # Reported either way (user, 30.11.2026), once.
+        (checked,) = [e for e in events if isinstance(e, T3SaleChecked)]
+        assert (checked.soc, checked.cut) == (85.0, False)
+        _, events = sch.compute_operation(
+            _at(14, 25), 80.0, is_workday=True, charge_limit_a=7.0
+        )
+        assert not [e for e in events if isinstance(e, T3SaleChecked)]
         assert sch.currently_engaging is SlotKind.DISCHARGE_T3_PEAK
         assert not sch.t3_peak_for(DAY).cut
 
@@ -505,3 +516,15 @@ def test_a_hand_set_late_charge_start_does_not_break_the_schedule():
     entry = sch._effective_entry(SlotKind.CHARGE_AFTERNOON, DAY, _at(13, 0))
     assert not entry.enabled
     assert _engaged(sch, _at(14, 0), 99.0) is SlotKind.DISCHARGE_T3_PEAK
+
+
+class TestCheckTelegram:
+    def test_says_the_limit_and_the_verdict(self):
+        from custom_components.smart_rce.infrastructure.battery_schedule_notifier import (  # noqa: PLC0415
+            BatteryScheduleNotifier,
+        )
+
+        cut = T3SaleChecked(soc=85.0, at=_at(14, 18), charge_limit_a=7.0, cut=True)
+        on = T3SaleChecked(soc=85.0, at=_at(14, 18), charge_limit_a=18.0, cut=False)
+        assert "7 A: przerywam" in BatteryScheduleNotifier._render(cut)[1]
+        assert "18 A: sprzedaż trwa" in BatteryScheduleNotifier._render(on)[1]

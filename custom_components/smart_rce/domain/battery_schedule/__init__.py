@@ -37,6 +37,7 @@ from .events import (
     OneShotStarted,
     SlotDisengaged,
     SlotEngaged,
+    T3SaleChecked,
 )
 from .morning_charge import MorningChargeFloor
 from .morning_discharge import MorningDischargeBranch, MorningDischargePlan
@@ -84,6 +85,7 @@ __all__ = [
     "SlotCommand",
     "SlotDisengaged",
     "SlotEngaged",
+    "T3SaleChecked",
     "SlotKind",
     "T1SocReserve",
     "SlotProfile",
