@@ -150,7 +150,7 @@ class BatteryScheduleNotifier:
                 else f"{checked.charge_limit_a:.0f} A"
             )
             verdict = (
-                "przerywam sprzedaż, doładowanie rusza od razu"
+                "przerywam sprzedaż, doładowanie od następnej godziny"
                 if checked.cut
                 else "sprzedaż trwa dalej"
             )

@@ -215,8 +215,11 @@ class TestSchedule:
         (checked,) = [e for e in events if isinstance(e, T3SaleChecked)]
         assert (checked.charge_limit_a, checked.cut) == (7.0, True)
         assert sch.t3_peak_for(DAY).cut
-        # The charge refills at once, the sale does not come back.
-        assert sch.currently_engaging is SlotKind.CHARGE_AFTERNOON
+        # The sale does not come back; the refill waits for 15:00 (the hour
+        # settles as a whole — user's decision 30.11.2026).
+        assert sch.currently_engaging is None
+        assert _engaged(sch, _at(14, 30), 85.0) is None
+        assert _engaged(sch, _at(15, 0), 85.0) is SlotKind.CHARGE_AFTERNOON
         assert BatterySchedule.from_dict(sch.to_dict()).t3_peak_for(DAY).cut
 
     def test_a_full_limit_lets_the_sale_run_on(self):

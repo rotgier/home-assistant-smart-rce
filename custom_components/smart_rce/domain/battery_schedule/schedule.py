@@ -852,7 +852,10 @@ class BatterySchedule:
 
         It stops when the charge after it would not refill (a cold battery).
         The checked plan stays for the rest of the day: a cut sale does not
-        come back, and the afternoon charge refills from the sale's hour on.
+        come back. The refill still waits for the hour after the sale (user's
+        decision 30.11.2026): the hour is settled as a whole, so charging in
+        it would buy back what it exported at the sale's price, while from
+        the next hour the import is a T3 purchase.
         """
         if self._currently_engaging is not SlotKind.DISCHARGE_T3_PEAK:
             return False
@@ -1021,9 +1024,6 @@ class BatterySchedule:
                 .with_behavior(SlotBehavior.IMMEDIATE)
             )
         full = entry.with_target_soc(100.0).with_behavior(SlotBehavior.IMMEDIATE)
-        if t3.cut:
-            # A sale cut short: refill at once, the slow battery needs the time.
-            return full.with_window(t3.start, entry.end)
         if t3.pre_charge and now is not None and now.time() < t3.start:
             if entry.start >= t3.start:
                 # Started by hand at or after the sale: no room before it.
