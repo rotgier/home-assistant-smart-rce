@@ -531,3 +531,12 @@ class TestCheckTelegram:
         on = T3SaleChecked(soc=85.0, at=_at(14, 18), charge_limit_a=18.0, cut=False)
         assert "7 A: przerywam" in BatteryScheduleNotifier._render(cut)[1]
         assert "18 A: sprzedaż trwa" in BatteryScheduleNotifier._render(on)[1]
+
+
+class TestFullBatteryFlicker:
+    def test_a_99_100_flicker_does_not_restart_the_charge(self):
+        # 30.11.2026 13:36-13:52: the charge before the sale started and ended
+        # every minute while the battery read 99/100.
+        sch = _schedule(_plan(14))
+        assert _engaged(sch, _at(13, 30), 99.0) is None
+        assert _engaged(sch, _at(13, 31), 98.0) is SlotKind.CHARGE_AFTERNOON

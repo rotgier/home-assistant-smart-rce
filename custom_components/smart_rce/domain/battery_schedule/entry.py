@@ -473,6 +473,11 @@ class SlotKind(Enum):
         # Workdays only (user's decision 17.10.2026): it fills the battery for
         # the evening T2, and a day off has no T2 — the whole day is T3.
         workdays_only=True,
+        # A full battery reads 99/100 by turns: at no gap the charge to 100
+        # started and ended every minute, a telegram pair each time
+        # (30.11.2026 13:36-13:52, eight pairs). 99% counts as full (the BMS
+        # stands there for hours), so the charge starts from 98 down.
+        min_start_gap_pp=2.0,
     )
 
     DISCHARGE_EVENING_XXEARLY = SlotProfile(
