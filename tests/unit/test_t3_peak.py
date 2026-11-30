@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from custom_components.smart_rce.domain.battery_schedule import (
     BatterySchedule,
     BatteryScheduleEntry,
+    DisengageReason,
     SlotBehavior,
     SlotKind,
     T3PeakEvaluation,
@@ -193,6 +194,35 @@ class TestSchedule:
         assert restored.t3_peak_latched(DAY)
         assert restored.t3_peak_for(DAY) == _plan(14)
         assert not restored.t3_peak_latched(DAY + timedelta(days=1))
+
+    def test_a_cold_battery_cuts_the_sale_at_85(self):
+        # User's decision 30.11.2026: planned at full pace from a full battery,
+        # checked once the sale has taken it down to 85%.
+        sch = _schedule(_plan(14))
+        sch.latch_t3_peak(_plan(14))
+        sch.compute_operation(_at(14, 0), 99.0, is_workday=True)
+        # 88%: the BMS may still hold 7 A after the full battery — no cut.
+        _, events = sch.compute_operation(
+            _at(14, 12), 88.0, is_workday=True, charge_limit_a=7.0
+        )
+        assert sch.currently_engaging is SlotKind.DISCHARGE_T3_PEAK
+        _, events = sch.compute_operation(
+            _at(14, 18), 85.0, is_workday=True, charge_limit_a=7.0
+        )
+        (ended,) = [e for e in events if isinstance(e, SlotDisengaged)]
+        assert ended.reason is DisengageReason.CHARGE_LIMIT
+        assert sch.t3_peak_for(DAY).cut
+        # The charge refills at once, the sale does not come back.
+        assert sch.currently_engaging is SlotKind.CHARGE_AFTERNOON
+        assert BatterySchedule.from_dict(sch.to_dict()).t3_peak_for(DAY).cut
+
+    def test_a_full_limit_lets_the_sale_run_on(self):
+        sch = _schedule(_plan(14))
+        sch.compute_operation(_at(14, 0), 99.0, is_workday=True)
+        sch.compute_operation(_at(14, 18), 85.0, is_workday=True, charge_limit_a=18.0)
+        sch.compute_operation(_at(14, 25), 80.0, is_workday=True, charge_limit_a=0.0)
+        assert sch.currently_engaging is SlotKind.DISCHARGE_T3_PEAK
+        assert not sch.t3_peak_for(DAY).cut
 
     def test_a_broken_latch_is_dropped(self):
         data = _schedule(_plan(14)).to_dict() | {"t3_peak_latch": {"day": "x"}}

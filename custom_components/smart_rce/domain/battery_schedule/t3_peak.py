@@ -50,7 +50,7 @@ from datetime import date, time
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from ..charge_curve import kwh_per_pp
-from .direction import Direction, RateZone, traversal_seconds
+from .direction import Direction, RateZone, limited_charge_kwh_per_h, traversal_seconds
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -87,6 +87,14 @@ class T3PeakPlan:
     SELL_HOURS: ClassVar[tuple[int, ...]] = (13, 14)
     # A day off charges the hour before its sale up to this (user, 25.11.2026).
     DAY_OFF_CHARGE_TO: ClassVar[int] = 68
+    # Reality check during a workday sale (user's decision 30.11.2026): the plan
+    # is valued at the full charge pace when the battery is full at 13:00 (the
+    # limit reading near full is the BMS taper). Once the sale has taken the
+    # battery down to here, a limit below the full one means a cold battery:
+    # the hour after the sale would not refill it (7 A: ~17 pp an hour), so the
+    # sale stops. Not at 89%: 25.11.2026 the BMS still held 7 A after the full
+    # battery until 14:13, 13 minutes into the sale (~88%).
+    CUT_AT_SOC: ClassVar[int] = 85
 
     day: date
     sell_hour: int
@@ -98,6 +106,8 @@ class T3PeakPlan:
     day_off: bool = False
     # What the day off's charge before the sale aims at.
     charge_to: int | None = None
+    # The sale was cut short by the reality check (`cut_by`).
+    cut: bool = False
 
     @property
     def start(self) -> time:
@@ -137,9 +147,22 @@ class T3PeakPlan:
                 f"gain {self.gain_zl:+.2f} zl"
             )
         pre = "charge 13-14, " if self.pre_charge else ""
+        cut = ", cut by the BMS charge limit" if self.cut else ""
         return (
             f"T3 peak: {pre}sell {self.sell_hour:02d}-{self.sell_hour + 1:02d} "
-            f"to {self.target}%, gain {self.gain_zl:+.2f} zl"
+            f"to {self.target}%, gain {self.gain_zl:+.2f} zl{cut}"
+        )
+
+    def cut_by(self, soc: float, charge_limit_a: float | None) -> bool:
+        """Tell whether a running sale stops here: low enough, and the battery slow.
+
+        A workday sale only — a day off charges nothing after its sale.
+        """
+        return (
+            not self.day_off
+            and not self.cut
+            and soc <= self.CUT_AT_SOC
+            and limited_charge_kwh_per_h(charge_limit_a) is not None
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -151,6 +174,7 @@ class T3PeakPlan:
             "gain_zl": self.gain_zl,
             "day_off": self.day_off,
             "charge_to": self.charge_to,
+            "cut": self.cut,
         }
 
     @classmethod
@@ -164,6 +188,7 @@ class T3PeakPlan:
             gain_zl=float(data["gain_zl"]),
             day_off=bool(data.get("day_off", False)),
             charge_to=int(charge_to) if charge_to is not None else None,
+            cut=bool(data.get("cut", False)),
         )
 
 

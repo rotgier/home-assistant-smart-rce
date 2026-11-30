@@ -55,6 +55,9 @@ class DisengageReason(StrEnum):
     DISABLED = "disabled"
     """`slot.enabled` flipped to False mid-engagement."""
 
+    CHARGE_LIMIT = "charge_limit"
+    """T3 sale cut short: the BMS limit would not let the charge after it refill."""
+
 
 @dataclass(frozen=True)
 class BatteryScheduleEntry:

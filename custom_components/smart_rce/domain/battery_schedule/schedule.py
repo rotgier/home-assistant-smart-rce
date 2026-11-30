@@ -19,6 +19,7 @@ Eight named slots — four per day (today / tomorrow):
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
@@ -780,8 +781,13 @@ class BatterySchedule:
 
         # 3. Already engaging? Stick until target_reached / window_ended / disabled.
         if self._currently_engaging is not None:
+            cut = self._cut_t3_sale(now.date(), current_soc, charge_limit_a)
             entry = self._effective_entry(self._currently_engaging, now.date(), now)
-            disengage_reason = entry.disengage_reason(now, current_soc)
+            disengage_reason = (
+                DisengageReason.CHARGE_LIMIT
+                if cut
+                else entry.disengage_reason(now, current_soc)
+            )
             if disengage_reason is None:
                 # Stay engaged — sticky hysteresis trumps DELAYED_TO_END flicker.
                 return entry.to_battery_operation(), events
@@ -834,6 +840,24 @@ class BatterySchedule:
             return engaging_entry.to_battery_operation(), events
 
         return BatteryOperation.idle(), events
+
+    def _cut_t3_sale(self, day: date, soc: float, charge_limit_a: float | None) -> bool:
+        """Stop the running T3 sale when the charge after it would not refill.
+
+        The cut plan stays for the rest of the day: the sale does not come
+        back, and the afternoon charge refills from the sale's hour on.
+        """
+        if self._currently_engaging is not SlotKind.DISCHARGE_T3_PEAK:
+            return False
+        t3 = self.t3_peak_for(day)
+        if t3 is None or not t3.cut_by(soc, charge_limit_a):
+            return False
+        cut = dataclasses.replace(t3, cut=True)
+        if self.t3_peak_latched(day):
+            self._t3_peak_latch = cut
+        else:
+            self._t3_peak[day] = cut
+        return True
 
     def _drop_sessions_before(self, day: date) -> None:
         """Forget sessions from earlier days; an open one stays until it closes."""
@@ -923,7 +947,7 @@ class BatterySchedule:
             return entry.with_plan(plan.start, plan.end, float(plan.target))
         if kind.profile.t3_peak:
             t3 = self.t3_peak_for(day)
-            if t3 is None or not entry.enabled:
+            if t3 is None or t3.cut or not entry.enabled:
                 return entry.with_enabled(False)
             # IMMEDIATE: the target is out of reach within the hour anyway, and
             # the hour settles as a whole.
@@ -984,6 +1008,9 @@ class BatterySchedule:
                 .with_behavior(SlotBehavior.IMMEDIATE)
             )
         full = entry.with_target_soc(100.0).with_behavior(SlotBehavior.IMMEDIATE)
+        if t3.cut:
+            # A sale cut short: refill at once, the slow battery needs the time.
+            return full.with_window(t3.start, entry.end)
         if t3.pre_charge and now is not None and now.time() < t3.start:
             if entry.start >= t3.start:
                 # Started by hand at or after the sale: no room before it.

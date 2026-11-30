@@ -50,6 +50,7 @@ _DISENGAGE_REASON_LABEL: dict[str, str] = {
     "target_reached": "target SoC reached",
     "window_ended": "time window ended",
     "disabled": "slot disabled",
+    "charge_limit": "BMS charge limit low - recharge would not make it",
     "expired": "deadline expired",
     "cancelled": "cancelled by user",
 }
