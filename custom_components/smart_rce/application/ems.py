@@ -394,12 +394,17 @@ class Ems:
 
         A cold battery gets 7 A instead of 18 (`pace_charge_limit`): the
         charge slots, the T3 plan, the PV charge start and the day-off rule
-        all count with the slower charge.
+        all count with the slower charge. While the reading says nothing (a
+        full battery) the night charge's limit stands in (user's decision
+        01.12.2026): the day only warms the battery.
         """
         state = self.last_input_state
         if state is None:
             return None
-        return pace_charge_limit(state.battery_charge_limit, state.battery_soc)
+        now = pace_charge_limit(state.battery_charge_limit, state.battery_soc)
+        if now is not None:
+            return now
+        return self.battery_schedule_service.night_charge_limit_today
 
     @property
     def pace_charge_kwh_per_h(self) -> float | None:

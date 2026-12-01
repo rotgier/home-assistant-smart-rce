@@ -530,6 +530,11 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         return self._repo.schedule.sessions_on(self._clock().date())
 
     @property
+    def night_charge_limit_today(self) -> float | None:
+        """Return the lowest BMS limit today's night charge ran at; None: none."""
+        return self._repo.schedule.night_charge_limit_for(self._clock().date())
+
+    @property
     def upcoming_runs(self) -> list[UpcomingRun]:
         """Runs of the auto slots still ahead on the plan day; empty before the first SoC.
 

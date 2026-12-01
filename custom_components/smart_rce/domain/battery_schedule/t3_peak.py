@@ -80,7 +80,8 @@ class T3PeakHour:
 class T3PeakPlan:
     """The afternoon sale the schedule runs today."""
 
-    MIN_GAIN_ZL: ClassVar[float] = 3.0
+    # 3.0 until 01.12.2026, then 2.0 (user's decision: 01.12 offered +2.27).
+    MIN_GAIN_ZL: ClassVar[float] = 2.0
     CYCLE_COST_PER_KWH: ClassVar[float] = 0.25
     # The 14:00 variant still reaches this before T2 (user, 10.11.2026).
     END_SOC: ClassVar[int] = 80

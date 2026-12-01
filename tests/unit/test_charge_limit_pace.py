@@ -179,3 +179,39 @@ class TestDayOffUnderTheLimit:
         assert charged(None, "from_13") == pytest.approx(kwh_to_full(10.0), abs=0.1)
         # Sun in 13 and 14 only: two capped hours.
         assert charged(1.84, "from_13") == pytest.approx(2 * 1.84, abs=0.01)
+
+
+class TestNightChargeLimit:
+    """User's decision 01.12.2026: the night charge's limit, for the day."""
+
+    def _schedule(self):
+        from custom_components.smart_rce.domain.battery_schedule import (  # noqa: PLC0415
+            BatterySchedule,
+        )
+
+        today = BatteryScheduleEntry.defaults_for_all_kinds()
+        today[SlotKind.CHARGE_MORNING_AUTO] = BatteryScheduleEntry(
+            kind=SlotKind.CHARGE_MORNING_AUTO,
+            enabled=True,
+            start=time(1, 0),
+            end=time(7, 0),
+            target_soc=100.0,
+        )
+        return BatterySchedule(today=today)
+
+    def test_keeps_the_lowest_credible_reading_of_the_night_charge(self):
+        sch = self._schedule()
+        sch.compute_operation(_at(5, 0), 10.0, is_workday=True, charge_limit_a=18.0)
+        assert sch.currently_engaging is SlotKind.CHARGE_MORNING_AUTO
+        sch.compute_operation(_at(5, 1), 11.0, is_workday=True, charge_limit_a=0.0)
+        sch.compute_operation(_at(5, 2), 12.0, is_workday=True, charge_limit_a=7.0)
+        sch.compute_operation(_at(5, 3), 13.0, is_workday=True, charge_limit_a=18.0)
+        assert sch.night_charge_limit_for(DAY) == 7.0
+        assert sch.night_charge_limit_for(date(2026, 12, 1)) is None
+        restored = sch.from_dict(sch.to_dict())
+        assert restored.night_charge_limit_for(DAY) == 7.0
+
+    def test_nothing_outside_the_night_charge(self):
+        sch = self._schedule()
+        sch.compute_operation(_at(9, 0), 50.0, is_workday=True, charge_limit_a=7.0)
+        assert sch.night_charge_limit_for(DAY) is None

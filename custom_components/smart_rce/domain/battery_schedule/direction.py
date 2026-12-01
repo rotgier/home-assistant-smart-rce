@@ -23,7 +23,7 @@ _LIMITED_PACE_AMP_SEC_PER_PP: Final[float] = 7.0 * 210.0
 _LIMITED_BELOW_SOC: Final[float] = 89.0
 # The limit reads 0 A for a moment at times (29.11.2026 06:13) and goes
 # unavailable on an inverter trip: neither is a pace.
-_MIN_CREDIBLE_LIMIT_A: Final[float] = 2.0
+MIN_CREDIBLE_LIMIT_A: Final[float] = 2.0
 # Energy per pp below the plateau (`charge_curve`, 0.110-0.118).
 _KWH_PER_PP_BELOW_PLATEAU: Final[float] = 0.115
 
@@ -164,7 +164,7 @@ class Direction(Enum):
         if (
             not self.is_charge
             or charge_limit_a is None
-            or charge_limit_a < _MIN_CREDIBLE_LIMIT_A
+            or charge_limit_a < MIN_CREDIBLE_LIMIT_A
             or charge_limit_a >= FULL_CHARGE_LIMIT_A
         ):
             return self.rate_zones

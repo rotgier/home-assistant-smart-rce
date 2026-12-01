@@ -23,7 +23,7 @@ from datetime import date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Final
 
 from .commands import OneShotParamsCommand, SlotCommand
-from .direction import Direction
+from .direction import MIN_CREDIBLE_LIMIT_A, Direction
 from .entry import (
     BatteryScheduleEntry,
     DisengageReason,
@@ -110,6 +110,7 @@ class BatterySchedule:
         export_threshold: float | None = None,
         dear_day_latch: tuple[date, str] | None = None,
         t3_peak_latch: T3PeakPlan | None = None,
+        night_charge_limit: tuple[date, float] | None = None,
     ) -> None:
         self._today: dict[SlotKind, BatteryScheduleEntry] = (
             dict(today)
@@ -171,6 +172,11 @@ class BatterySchedule:
         # the afternoon keeps the sale and the split charge window.
         self._t3_peak: dict[date, T3PeakPlan] = {}
         self._t3_peak_latch = t3_peak_latch
+        # The lowest BMS charge limit the night charge ran at, below the plateau,
+        # by day (user's decision 01.12.2026): the day only warms the battery,
+        # so it is the cautious pace for a charge planned later on while the
+        # reading itself says nothing (a full battery). Persisted.
+        self._night_charge_limit = night_charge_limit
         # Today's slot engagements, for the dashboard. Persisted so a restart
         # in the middle of the day — or of a session — keeps what already ran.
         self._sessions: list[SlotSession] = list(sessions or [])
@@ -780,6 +786,7 @@ class BatterySchedule:
             self._last_disengaged_at = now
 
         # 3. Already engaging? Stick until target_reached / window_ended / disabled.
+        self._note_night_charge_limit(now.date(), charge_limit_a)
         if self._currently_engaging is not None:
             cut = self._check_t3_sale(now, current_soc, charge_limit_a, events)
             entry = self._effective_entry(self._currently_engaging, now.date(), now)
@@ -840,6 +847,24 @@ class BatterySchedule:
             return engaging_entry.to_battery_operation(), events
 
         return BatteryOperation.idle(), events
+
+    def _note_night_charge_limit(self, day: date, charge_limit_a: float | None) -> None:
+        """Keep the lowest limit the running night charge reads below the plateau."""
+        if (
+            self._currently_engaging is not SlotKind.CHARGE_MORNING_AUTO
+            or charge_limit_a is None
+            or charge_limit_a < MIN_CREDIBLE_LIMIT_A
+        ):
+            return
+        noted = self.night_charge_limit_for(day)
+        if noted is None or charge_limit_a < noted:
+            self._night_charge_limit = (day, charge_limit_a)
+
+    def night_charge_limit_for(self, day: date) -> float | None:
+        """Return the lowest BMS limit `day`'s night charge ran at; None: none."""
+        if self._night_charge_limit is None or self._night_charge_limit[0] != day:
+            return None
+        return self._night_charge_limit[1]
 
     def _check_t3_sale(
         self,
@@ -1114,6 +1139,11 @@ class BatterySchedule:
                 if self._t3_peak_latch is not None
                 else None
             ),
+            "night_charge_limit": (
+                [self._night_charge_limit[0].isoformat(), self._night_charge_limit[1]]
+                if self._night_charge_limit is not None
+                else None
+            ),
         }
 
     @classmethod
@@ -1196,6 +1226,13 @@ class BatterySchedule:
             except (TypeError, ValueError, KeyError):
                 t3_peak_latch = None
 
+        night_charge_limit: tuple[date, float] | None = None
+        if raw := data.get("night_charge_limit"):
+            try:
+                night_charge_limit = (date.fromisoformat(raw[0]), float(raw[1]))
+            except (TypeError, ValueError, IndexError):
+                night_charge_limit = None
+
         return cls(
             today={k: _entry("today", k) for k in SlotKind},
             tomorrow={k: _entry("tomorrow", k) for k in SlotKind},
@@ -1218,4 +1255,5 @@ class BatterySchedule:
             ),
             dear_day_latch=dear_day_latch,
             t3_peak_latch=t3_peak_latch,
+            night_charge_limit=night_charge_limit,
         )
