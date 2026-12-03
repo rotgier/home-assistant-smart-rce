@@ -14,13 +14,14 @@ from typing import TYPE_CHECKING, Final
 
 from ...tariff import Zone, zone_for
 from .billing_month import BillingMonth
+from .meter_reading import HourReading
 from .settlement_history import DayRecord
 from .settlement_regime import deposit_coefficient
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from .meter_reading import HourReading
+    from .hourly_history import PricedHour
 
 _PLN_PER_MWH: Final = 1000.0
 
@@ -48,3 +49,26 @@ def value_day(
         deposit_earned=earned,
         import_kwh=imported,
     )
+
+
+def value_archived_day(
+    day: datetime.date, hours: Mapping[int, PricedHour]
+) -> DayRecord:
+    """Value a day from the hour archive, which keeps each hour's price alongside.
+
+    `day` is the date the day is valued as — usually the date it was measured,
+    but a reference day stands in for the same date a year later, and zones and
+    the coefficient must come from that calendar.
+    """
+    readings = {
+        hour: HourReading(
+            exported_kwh=priced.exported_kwh, imported_kwh=priced.imported_kwh
+        )
+        for hour, priced in hours.items()
+    }
+    prices = {
+        hour: priced.price_pln_mwh
+        for hour, priced in hours.items()
+        if priced.price_pln_mwh is not None
+    }
+    return value_day(day, readings, prices)

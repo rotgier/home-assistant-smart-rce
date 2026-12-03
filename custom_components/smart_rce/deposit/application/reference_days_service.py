@@ -22,8 +22,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from ..domain.billing_month import BillingMonth
-from ..domain.day_valuation import value_day
-from ..domain.meter_reading import HourReading
+from ..domain.day_valuation import value_archived_day
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -78,17 +77,5 @@ class ReferenceDaysService:
                 target = datetime.date(month.year, month.month, day.day)
             except ValueError:
                 continue
-            readings = {
-                hour: HourReading(
-                    exported_kwh=priced.exported_kwh,
-                    imported_kwh=priced.imported_kwh,
-                )
-                for hour, priced in hours.items()
-            }
-            prices = {
-                hour: priced.price_pln_mwh
-                for hour, priced in hours.items()
-                if priced.price_pln_mwh is not None
-            }
-            days[target] = value_day(target, readings, prices)
+            days[target] = value_archived_day(target, hours)
         return days

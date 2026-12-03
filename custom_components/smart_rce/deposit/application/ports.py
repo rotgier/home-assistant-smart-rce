@@ -13,7 +13,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     import datetime
 
-    from ..domain.hourly_history import PricedHour
+    from ..domain.billing_month import BillingMonth
+    from ..domain.hourly_history import MonthlyHours, PricedHour
     from ..domain.meter_reading import HourReading
 
 
@@ -39,3 +40,5 @@ class HourArchive(Protocol):
     async def async_record(
         self, days: Mapping[datetime.date, Mapping[int, PricedHour]]
     ) -> None: ...
+
+    async def async_month(self, month: BillingMonth) -> MonthlyHours: ...

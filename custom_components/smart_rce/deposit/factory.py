@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from ..infrastructure.async_task_runner import AsyncTaskRunner
 from . import websocket_api
+from .application.daily_balance_service import DailyBalanceService
 from .application.deposit_service import DepositService
 from .application.export_origin_service import ExportOriginService
 from .application.market_price_service import MarketPriceService
@@ -33,6 +34,7 @@ from .application.production_service import ProductionService
 from .application.reference_days_service import ReferenceDaysService
 from .application.refresh_service import DepositRefreshService
 from .application.savings_service import SavingsService
+from .infrastructure.balance_statistics import DepositBalanceStatistics
 from .infrastructure.battery_discharge_reader import BatteryDischargeReader
 from .infrastructure.elicznik_reader import ElicznikReader
 from .infrastructure.history_repository import HistoryRepository
@@ -73,6 +75,7 @@ class Deposit:
     production: ProductionService
     market_prices: MarketPriceService
     reference_days: ReferenceDaysService
+    daily_balance: DailyBalanceService
     refresh: DepositRefreshService | None
 
 
@@ -110,6 +113,11 @@ async def create_deposit(
         ),
         production=production,
         reference_days=ReferenceDaysService(archive, service),
+        daily_balance=DailyBalanceService(
+            archive,
+            service,
+            DepositBalanceStatistics(hass, dt_util.get_default_time_zone).publish,
+        ),
         market_prices=MarketPriceService(
             PseRcemReader(hass), service, prices_repository
         ),
@@ -200,6 +208,13 @@ def _schedule_daily(
             _LOGGER.debug("Deposit: RCEm refresh failed (%s), using shipped table", err)
         deposit.service.recalculate()
         await _publish(hass, deposit.service)
+        # Once per run and after everything above, not on every recalculation:
+        # each source's update rebuilds the report, and a series rebuilt six times
+        # per run would be six imports of a year of rows for one result.
+        try:
+            await deposit.daily_balance.async_publish(today)
+        except Exception:  # noqa: BLE001 - a chart, never fatal
+            _LOGGER.exception("Deposit: daily balance series failed")
 
     entry.async_on_unload(
         async_track_time_change(

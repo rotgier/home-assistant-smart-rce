@@ -31,13 +31,14 @@ import datetime
 import logging
 from typing import TYPE_CHECKING, Final
 
-from ..domain.day_valuation import value_day
+from ..domain.billing_month import BillingMonth
+from ..domain.day_valuation import value_archived_day, value_day
 from ..domain.hourly_history import PricedHour
 from ..domain.meter_reading import is_balanced
-from ..domain.settlement_history import DayRecord
+from ..domain.settlement_history import DayRecord, sum_days
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
 
     from ..domain.meter_reading import HourReading
     from ..infrastructure.history_repository import HistoryRepository
@@ -109,6 +110,74 @@ class DepositRefreshService:
         )
         return len(records)
 
+    async def async_refetch_days(
+        self, days: Iterable[datetime.date]
+    ) -> dict[datetime.date, str]:
+        """Read specific past days again, in one login, and repair their months.
+
+        For holes the daily run will never revisit — it only re-reads a trailing
+        week. Each day that comes back balanced and priced goes into the hour
+        archive; a closed month whose archive is then complete is re-summed from
+        it, because a day missing from the archive is usually missing from the
+        month as well (30.06.2026 was).
+
+        A manual repair, so it does not touch `last_meter_call`: marking it would
+        make the next daily run skip its read.
+
+        Returns what happened to each requested day.
+        """
+        wanted = sorted(set(days))
+        if not wanted:
+            return {}
+        readings = await self._meter.async_readings_for(wanted[0], wanted[-1])
+        outcome: dict[datetime.date, str] = {}
+        archived: dict[datetime.date, dict[int, PricedHour]] = {}
+        for day in wanted:
+            hours = readings.get(day)
+            if not hours or not is_balanced(hours):
+                outcome[day] = "not balanced at the meter"
+                continue
+            prices = await self._prices.async_prices_for(day)
+            if prices is None:
+                outcome[day] = "no published RCE prices"
+                continue
+            archived[day] = self._priced(hours, prices)
+            outcome[day] = "archived"
+        await self._archive.async_record(archived)
+        for month in sorted({BillingMonth(day.year, day.month) for day in archived}):
+            self._note(outcome, month, await self._resum_closed_month(month))
+        await self._repository.persist()
+        self._on_updated()
+        _LOGGER.info("Deposit refetch: %s", outcome)
+        return outcome
+
+    async def _resum_closed_month(self, month: BillingMonth) -> str:
+        """Rebuild a closed month from its archive, if the archive has every day."""
+        history = self._repository.history
+        if month not in {record.month for record in history.months}:
+            return "month still open, days flow in with the daily run"
+        stored = await self._archive.async_month(month)
+        if len(stored) < month.days:
+            return f"month not re-summed, archive has {len(stored)}/{month.days} days"
+        record = sum_days(
+            month,
+            [value_archived_day(day, hours) for day, hours in stored.days.items()],
+        )
+        before = history.replace_month(record)
+        return (
+            f"month re-summed: earned {before.deposit_earned:.2f} -> "
+            f"{record.deposit_earned:.2f}, exported {before.exported_kwh:.3f} -> "
+            f"{record.exported_kwh:.3f}"
+        )
+
+    @staticmethod
+    def _note(
+        outcome: dict[datetime.date, str], month: BillingMonth, note: str
+    ) -> None:
+        for day, text in list(outcome.items()):
+            if (day.year, day.month) == (month.year, month.month):
+                outcome[day] = f"{text}; {note}"
+
     def _may_read_meter(self, now: datetime.datetime) -> bool:
         """Say whether another meter call is due.
 
@@ -167,15 +236,22 @@ class DepositRefreshService:
                     continue
                 break
             records.append(value_day(day, hours, prices))
-            detail[day] = {
-                hour: PricedHour(
-                    exported_kwh=reading.exported_kwh,
-                    imported_kwh=reading.imported_kwh,
-                    price_pln_mwh=prices.get(hour),
-                )
-                for hour, reading in hours.items()
-            }
+            detail[day] = self._priced(hours, prices)
         return records, detail
+
+    @staticmethod
+    def _priced(
+        hours: Mapping[int, HourReading], prices: Mapping[int, float]
+    ) -> dict[int, PricedHour]:
+        """Pair each metered hour with its price, the way the archive keeps it."""
+        return {
+            hour: PricedHour(
+                exported_kwh=reading.exported_kwh,
+                imported_kwh=reading.imported_kwh,
+                price_pln_mwh=prices.get(hour),
+            )
+            for hour, reading in hours.items()
+        }
 
     def _may_wait(
         self, day: datetime.date, watermark: datetime.date | None, reason: str

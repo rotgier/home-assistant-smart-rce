@@ -738,6 +738,7 @@ def live_reload() -> None:
     reload(import_module("custom_components.smart_rce.tariff"))
     reload(import_module("custom_components.smart_rce.deposit.domain.tariff"))
     reload(import_module("custom_components.smart_rce.deposit.domain.deposit_ledger"))
+    reload(import_module("custom_components.smart_rce.deposit.domain.daily_balance"))
     reload(import_module("custom_components.smart_rce.deposit.domain.reference_year"))
     reload(import_module("custom_components.smart_rce.deposit.domain.capacity"))
     reload(
@@ -805,6 +806,11 @@ def live_reload() -> None:
             "custom_components.smart_rce.deposit.infrastructure.battery_discharge_reader"
         )
     )
+    reload(
+        import_module(
+            "custom_components.smart_rce.deposit.infrastructure.balance_statistics"
+        )
+    )
     reload(import_module("custom_components.smart_rce.deposit.infrastructure"))
     reload(import_module("custom_components.smart_rce.deposit.application.ports"))
     reload(import_module("custom_components.smart_rce.deposit.application.report"))
@@ -832,6 +838,11 @@ def live_reload() -> None:
     reload(
         import_module(
             "custom_components.smart_rce.deposit.application.market_price_service"
+        )
+    )
+    reload(
+        import_module(
+            "custom_components.smart_rce.deposit.application.daily_balance_service"
         )
     )
     reload(

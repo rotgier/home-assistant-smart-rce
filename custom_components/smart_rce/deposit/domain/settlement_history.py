@@ -187,6 +187,18 @@ class SettlementHistory:
             return None
         return self._last_data_day + datetime.timedelta(days=1)
 
+    def replace_month(self, record: MonthRecord) -> MonthRecord:
+        """Swap a closed month for a recomputed one. Returns the record it replaced.
+
+        For repairs only: a closed month is otherwise final, and a re-read that
+        arrives for it is dropped on purpose (see the module docstring).
+        """
+        for index, stored in enumerate(self._months):
+            if stored.month == record.month:
+                self._months[index] = record
+                return stored
+        raise KeyError(f"{record.month} is not a closed month")
+
     def add_days(self, records: Iterable[DayRecord]) -> None:
         """Merge measured days (re-fetching a day replaces it), then roll up."""
         merged = {record.day: record for record in self._days}
