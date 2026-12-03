@@ -2,6 +2,7 @@
 
 import datetime
 
+from custom_components.smart_rce.deposit import websocket_api
 from custom_components.smart_rce.deposit.application.deposit_service import (
     DepositService,
 )
@@ -322,3 +323,12 @@ class TestRefetchDays:
 
         assert history.months[0].exported_kwh == pytest.approx(10.0)
         assert "20/30 days" in outcome[_D(2026, 6, 30)]
+
+
+def test_the_refetch_command_hands_the_service_real_dates():
+    """vol.Date() validated the text and passed it on as text; the meter failed."""
+    msg = websocket_api._handle_refetch._ws_schema(
+        {"id": 1, "type": websocket_api.REFETCH_COMMAND, "days": ["2026-06-30"]}
+    )
+
+    assert msg["days"] == [_D(2026, 6, 30)]

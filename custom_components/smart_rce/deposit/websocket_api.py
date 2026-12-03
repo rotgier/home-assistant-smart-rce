@@ -19,6 +19,7 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from ..const import DOMAIN
@@ -55,7 +56,9 @@ def _handle_report(
 @websocket_api.websocket_command(
     {
         vol.Required("type"): REFETCH_COMMAND,
-        vol.Required("days"): [vol.Date()],
+        # cv.date, not vol.Date(): the latter only validates and hands the string
+        # on, which the meter client then fails to format (04.12.2026).
+        vol.Required("days"): [cv.date],
     }
 )
 @websocket_api.require_admin
