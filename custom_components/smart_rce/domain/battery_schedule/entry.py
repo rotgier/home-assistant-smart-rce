@@ -418,13 +418,10 @@ class SlotKind(Enum):
 
     DISCHARGE_MORNING_AUTO = SlotProfile(
         direction=Direction.DISCHARGE,
-        # Voice call on purpose (user's wish 15.10.2026): an automatic sale of
-        # the battery is worth hearing about, and 07-S0 nobody is asleep.
-        notification_level=NotificationLevel.EMERGENCY,
-        # Every day since 17.10.2026 (it took over the "Sunday Morning
-        # Discharge to 10%" automation). A day off searches from 05:00, so
-        # text only — no call at dawn (user's decision 17.10.2026).
-        day_off_notification_level=NotificationLevel.NORMAL,
+        # Text only (user's decision 04.12.2026; a voice call from 15.10.2026
+        # until then). Every day since 17.10.2026 (it took over the "Sunday
+        # Morning Discharge to 10%" automation).
+        notification_level=NotificationLevel.NORMAL,
         # The hours searched for the dearest one (a day off from 05:00, see
         # `MorningDischargePlan`); the plan narrows the window to that hour
         # and also stops it at the charge start.

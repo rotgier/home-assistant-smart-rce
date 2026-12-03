@@ -443,11 +443,12 @@ class TestDayOff:
         assert plan.target == 35
 
 
-def test_auto_discharge_calls_the_phone_on_workdays_only():
+def test_auto_discharge_never_calls_the_phone():
     from custom_components.smart_rce.domain.battery_schedule import NotificationLevel
 
     profile = SlotKind.DISCHARGE_MORNING_AUTO.profile
-    assert profile.notification_level_on(False) is NotificationLevel.EMERGENCY
+    # Text only, no call (user's decision 04.12.2026).
+    assert profile.notification_level_on(False) is NotificationLevel.NORMAL
     assert profile.notification_level_on(True) is NotificationLevel.NORMAL
     # Every other kind sounds the same on any day.
     for kind in SlotKind:
