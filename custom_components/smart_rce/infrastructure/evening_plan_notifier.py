@@ -47,7 +47,15 @@ async def notify_evening_plan(
         _LOGGER.debug("Evening plan unchanged — no notification sent")
         return
     when = "jutro" if for_tomorrow else "dziś"
-    message = f"{when}: {_OUTCOME_TEXT[application.outcome]} — {_describe(plan)}"
+    if application.outcome is PlanOutcome.DEFERRED_TO_MANUAL:
+        # The plan below is what was NOT set (04.12.2026: "kept your manual
+        # setting — 17:00-18:00 to 61% ..." read as if those windows were set).
+        message = (
+            f"{when}: zostawiam Twoje ustawienie ręczne, sloty bez zmian. "
+            f"Propozycja planera (NIE ustawiona): {_describe(plan)}"
+        )
+    else:
+        message = f"{when}: {_OUTCOME_TEXT[application.outcome]} — {_describe(plan)}"
     if application.changes:
         message += "\n" + "\n".join(_describe_change(c) for c in application.changes)
     try:

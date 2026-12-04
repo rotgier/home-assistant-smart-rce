@@ -312,3 +312,29 @@ async def test_a_reapplied_plan_is_already_current_despite_the_stamp():
     result = await service.adopt_evening_plan(plan, NOW)
 
     assert result.outcome is PlanOutcome.ALREADY_CURRENT
+
+
+async def test_deferred_message_says_the_plan_was_not_set():
+    """04.12.2026: the deferred plan's windows read as if they had been set."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from custom_components.smart_rce.application.plan_application import (
+        PlanApplication,
+        PlanOutcome,
+    )
+    from custom_components.smart_rce.infrastructure.evening_plan_notifier import (
+        notify_evening_plan,
+    )
+
+    hass = SimpleNamespace(services=SimpleNamespace(async_call=AsyncMock()))
+    plan = SimpleNamespace(windows=[], max_morning_price=0.0)
+    await notify_evening_plan(
+        hass,
+        plan,
+        application=PlanApplication(outcome=PlanOutcome.DEFERRED_TO_MANUAL),
+        for_tomorrow=False,
+    )
+    message = hass.services.async_call.call_args.args[2]["message"]
+    assert message.startswith("dziś: zostawiam Twoje ustawienie ręczne")
+    assert "Propozycja planera (NIE ustawiona)" in message
