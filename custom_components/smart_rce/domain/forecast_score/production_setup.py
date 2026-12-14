@@ -317,6 +317,28 @@ SETUPS: Final[tuple[ProductionSetup, ...]] = (
         dear_day_mode=True,
         dear_day_choice=True,
     ),
+    # 7b24ff0 (14.12 restart ~08:53, `forecast-improvements-10`): the dear day's
+    # third variant FULL_SALE (`DEAR_DAY_FULL_SALE`) — ranked as a dear day, no D3.
+    ProductionSetup(
+        datetime(2026, 12, 14, 8, 53, tzinfo=_WARSAW),
+        "Live Soft 0,4 + p60, bufor 10 + margines 15 / min(10, max(Live, Blend) − Soft)"
+        " / min(5, max(Live, Blend) − Soft), Blend od 2 przedziałów + kredyt godzinowy"
+        " + tańszy późniejszy start (także po S0) + drogi dzień: pełna bateria albo"
+        " zwykły dzień wg symulacji + dzień wolny: ładowanie z PV wg symulacji dnia"
+        " + sprzedaż w szczycie T3 (13 albo 14) i odkup przed T2 + drogi dzień"
+        " także: noc do 100 i sprzedaż do 10% w najdroższej parze T1",
+        PvForecast.LIVE_SOFT.key,
+        ConsumptionModel.P60,
+        ConsumptionModel.P60,
+        10,
+        "Live Soft 0,4",
+        "p60",
+        margin=MarginRule.BLEND_CAPS,
+        hour_credit=True,
+        start_rule=StartRule.CHEAPER_LATER,
+        dear_day_mode=True,
+        dear_day_choice=True,
+    ),
 )
 # Today's setup — the one the variant ranking scores against.
 CURRENT: Final = SETUPS[-1]

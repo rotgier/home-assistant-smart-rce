@@ -280,9 +280,13 @@ def _dear_day_prefix(score: DayScore) -> str:
     """Note a dear day up front: its reserve did not steer, the start had little to do."""
     if not score.dear_day:
         return ""
+    how = (
+        "sprzedaż do 10% w parze T1"
+        if score.dear_day_choice == "full_sale"
+        else "bez porannej sprzedaży"
+    )
     return (
-        "drogi dzień — noc do 100%, bez porannej sprzedaży: rezerwa nie sterowała,"
-        " w rankingu osobno · "
+        f"drogi dzień — noc do 100%, {how}: rezerwa nie sterowała, w rankingu osobno · "
     )
 
 
@@ -314,7 +318,8 @@ def ranking_tables(ranking: Mapping[str, Any]) -> list[dict[str, Any]]:
     dear_apart = _Apart(
         "Drogie dni",
         f"{len(ranking.get('dear_days') or [])} dni: noc do 100%, bez porannej"
-        " sprzedaży — rezerwa nie sterowała, do pełna ~0,3 kWh",
+        " sprzedaży (do pełna ~0,3 kWh) albo sprzedaż do 10% w parze T1 — rezerwa"
+        " nie sterowała, start widział pełną baterię",
     )
     tables.append(
         _ranking_start_table(

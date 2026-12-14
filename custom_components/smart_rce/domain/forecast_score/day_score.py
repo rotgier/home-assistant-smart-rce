@@ -98,6 +98,12 @@ DAY_OFF_KEEPS_START: Final = "s0"
 # The dear-day variant that charges to 100 and sells nothing in the morning
 # (`dear_day_choice.DearDayVariant.FULL`).
 DEAR_DAY_FULL: Final = "full"
+# From 14.12.2026 (7b24ff0): the night to 100, then the full battery sells to
+# the floor in the dearest T1 pair. The reserve does not steer either, and the
+# start rule (unchanged) sees the full battery before the pair: D1 and D2 rank
+# apart as on a FULL day; D3 does not apply — the plan stands on the floor
+# (`dear_day_sale`, no full charge forecast).
+DEAR_DAY_FULL_SALE: Final = "full_sale"
 
 # Beyond anything the roof makes or the house uses in 5 minutes (the bounds of
 # the D2 settlement test).
@@ -277,6 +283,7 @@ def score_day(
             inputs.plan_readings,
         )
         if inputs.morning_plan is not None
+        and inputs.dear_day_choice != DEAR_DAY_FULL_SALE
         and inputs.prices is not None
         and inputs.s0 is not None
         and len(inputs.prices) == 24
@@ -395,7 +402,7 @@ def _discharge_peak_hour(inputs: DayInputs) -> int | None:
 
 
 def _dear_day(inputs: DayInputs, setup: ProductionSetup) -> bool | None:
-    """Tell whether the day ran as a dear day (night to 100, no morning sale).
+    """Tell whether the day ran as a dear day (night to 100, the reserve not steering).
 
     None when unknown (no prices or bar). Only from the setup that has the mode
     (28.10.2026): before it a dear day ran like any other. Only on a day with
@@ -405,7 +412,10 @@ def _dear_day(inputs: DayInputs, setup: ProductionSetup) -> bool | None:
     if not setup.dear_day_mode or not has_morning_reserve(inputs.actuals.day):
         return False
     # From 08.11.2026 a dear day may run as any other (NORMAL).
-    if setup.dear_day_choice and inputs.dear_day_choice != DEAR_DAY_FULL:
+    if setup.dear_day_choice and inputs.dear_day_choice not in (
+        DEAR_DAY_FULL,
+        DEAR_DAY_FULL_SALE,
+    ):
         return False
     prices, bar = inputs.prices, inputs.export_threshold
     if prices is None or len(prices) != 24 or bar is None:

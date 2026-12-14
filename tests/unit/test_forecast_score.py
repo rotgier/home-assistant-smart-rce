@@ -481,6 +481,7 @@ def _day_score(  # noqa: PLR0913 — test helper
     readings=(),
     t3_peak=None,
     afternoon_charge=None,
+    dear_day_choice=None,
 ) -> DayScore:
     actuals = DayActuals(energy[day], TZ)
     earlier = {
@@ -502,6 +503,7 @@ def _day_score(  # noqa: PLR0913 — test helper
             plan_readings=readings,
             cutoff=cutoff,
             t3_peak=t3_peak,
+            dear_day_choice=dear_day_choice,
         ),
         status=ScoreStatus.FINAL if cutoff is None else ScoreStatus.PRELIMINARY,
         computed_at=cutoff or datetime(2026, 10, 15, 21, 6, tzinfo=TZ),
@@ -521,9 +523,12 @@ class TestProductionSetup:
         assert not setup_on(date(2026, 11, 2), TZ).dear_day_choice
         assert setup_on(date(2026, 11, 9), TZ).dear_day_choice
         # The T3 sale row (10.11 09:24) is later than 10.11's 06:11.
-        assert setup_on(date(2026, 11, 10), TZ) is SETUPS[-2]
-        assert setup_on(date(2026, 11, 12), TZ) is CURRENT
-        assert "szczycie T3" in CURRENT.label
+        assert setup_on(date(2026, 11, 10), TZ) is SETUPS[-3]
+        assert "szczycie T3" in setup_on(date(2026, 11, 12), TZ).label
+        # FULL_SALE (14.12 08:53): 14.12 still on the row before at 06:11.
+        assert setup_on(date(2026, 12, 14), TZ) is SETUPS[-2]
+        assert setup_on(date(2026, 12, 15), TZ) is CURRENT
+        assert "parze T1" in CURRENT.label
         assert CURRENT.dear_day_choice
         assert CURRENT.margin is MarginRule.BLEND_CAPS
 
@@ -665,10 +670,11 @@ class TestRanking:
         assert day_score_module._dear_day(inputs, dear_setup) is True
         old_setup = dataclasses.replace(CURRENT, dear_day_mode=False)
         assert day_score_module._dear_day(inputs, old_setup) is False
-        # From 08.11.2026 the dear day picks a variant: only FULL runs as a dear day.
+        # From 08.11.2026 the dear day picks a variant: FULL runs as a dear day,
+        # and from 14.12.2026 FULL_SALE too (the reserve does not steer).
         choosing = dataclasses.replace(dear_setup, dear_day_choice=True)
         assert day_score_module._dear_day(inputs, choosing) is False  # no choice
-        for chosen, dear in (("full", True), ("normal", False)):
+        for chosen, dear in (("full", True), ("full_sale", True), ("normal", False)):
             picked = dataclasses.replace(inputs, dear_day_choice=chosen)
             assert day_score_module._dear_day(picked, choosing) is dear
         saturday = dataclasses.replace(
@@ -1462,6 +1468,23 @@ class TestHandInterventions:
         card = day_card(out)
         assert card["excluded"] is True
         assert card["hand_note"] == "ręczna sprzedaż"
+
+
+def test_a_full_sale_morning_has_no_full_charge_score(energy, snapshots, prices):
+    """14.12.2026: the plan stands on the 10% floor, no full charge forecast (D3 n/a)."""
+    day = DAYS[-1]
+    plan = PlanReading(
+        at=datetime.combine(day, time(6, 59), TZ),
+        full_at=14 * 60,
+        hours=(8, 9),
+        start_soc=30.0,
+    )
+    assert _day_score(day, energy, snapshots, prices, plan=plan).full_charge
+    sale = _day_score(
+        day, energy, snapshots, prices, plan=plan, dear_day_choice="full_sale"
+    )
+    assert sale.full_charge is None
+    assert sale.dear_day_choice == "full_sale"
 
 
 class TestTables:
