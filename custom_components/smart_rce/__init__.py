@@ -267,18 +267,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartRceConfigEntry) -> 
         EveningAllOutService(ems, pv_surplus, dt_util.now).inputs_for
     )
 
+    # T3 before the morning discharge: a FULL_SALE morning is valued against
+    # the day's T3 sale (`DearDayChoice`), and the dear-day choice latches at
+    # 01:00 — a restart right before it must not latch on a tick without T3.
     @callback
     def _refresh_morning_discharge(_now: object) -> None:
         morning_charge.refresh()
-        morning_discharge.refresh()
         t3_peak.refresh()
+        morning_discharge.refresh()
 
     entry.async_on_unload(
         async_track_time_change(hass, _refresh_morning_discharge, second=10)
     )
     morning_charge.refresh()
-    morning_discharge.refresh()
     t3_peak.refresh()
+    morning_discharge.refresh()
 
     # PV charge on the price chart: today's run recorded and the plan day's
     # forecast rebuilt every minute, after the morning plan (second 10).
