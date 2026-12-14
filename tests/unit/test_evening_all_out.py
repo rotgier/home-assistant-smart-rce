@@ -273,3 +273,108 @@ async def test_adopting_an_all_out_plan_marks_the_pair_and_a_ladder_clears_it():
     ladder = EveningPlan.for_day(DAY, _prices(DEC_14), is_workday=True)
     await service.adopt_evening_plan(ladder, now)
     assert schedule.evening_all_out_start_on(DAY) is None
+
+
+class TestLatchedEvening:
+    def test_a_latched_pair_stays_whatever_the_battery_now_says(self):
+        plan = EveningPlan.for_day(
+            DAY, _prices(DEC_14), is_workday=True, latched_all_out=16
+        )
+        assert plan.all_out_start == 16
+        (window,) = plan.windows
+        assert window.hours == (16, 17)
+        assert plan.all_out is None  # not valued again
+
+    def test_a_latched_pair_wins_over_fresh_inputs(self):
+        plan = EveningPlan.for_day(
+            DAY,
+            _prices(DEC_14),
+            is_workday=True,
+            all_out_inputs=_inputs(soc=20.0),
+            latched_all_out=16,
+        )
+        assert plan.all_out_start == 16
+
+
+class _FakeProfile:
+    def __init__(self, per_hour: float = 1.0) -> None:
+        self._per_hour = per_hour
+
+    def deficit(self, start: float, end: float) -> float:
+        return self._per_hour * max(0.0, end - start) / 60
+
+
+def _service(
+    *,
+    now: datetime,
+    soc: float,
+    pace: float | None = None,
+    sale=None,
+    charge_enabled: bool = True,
+):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    from custom_components.smart_rce.application.evening_all_out_service import (  # noqa: PLC0415
+        EveningAllOutService,
+    )
+
+    charge = SimpleNamespace(
+        start=time(13), end=time(16), target_soc=100.0, enabled=charge_enabled
+    )
+    schedule = SimpleNamespace(
+        slot=lambda scope, kind: charge, t3_peak_for=lambda day: sale
+    )
+    ems = SimpleNamespace(
+        battery_schedule_service=schedule,
+        last_input_state=SimpleNamespace(battery_soc=soc),
+        pace_charge_kwh_per_h=pace,
+    )
+    return EveningAllOutService(ems, SimpleNamespace(), lambda: now)
+
+
+def _project(service, now: datetime, soc: float, *, tomorrow: bool = False) -> float:
+    return service._soc_at_t2(DAY, _FakeProfile(), soc, now, tomorrow=tomorrow)
+
+
+def _sale(sell_hour: int, target: int = 10, *, cut: bool = False):
+    from types import SimpleNamespace  # noqa: PLC0415
+
+    return SimpleNamespace(sell_hour=sell_hour, target=target, cut=cut)
+
+
+class TestProjection:
+    def test_full_pace_fills_the_battery_by_t2(self):
+        now = datetime(2026, 12, 14, 14, 0, tzinfo=TIMEZONE)
+        assert _project(_service(now=now, soc=10.0), now, 10.0) == 100.0
+
+    def test_a_cold_battery_does_not_reach_full(self):
+        """7 A (~1.97 kWh/h) from 14:00 to 16:00 adds ~4 kWh: about half way up."""
+        now = datetime(2026, 12, 14, 14, 0, tzinfo=TIMEZONE)
+        soc = _project(_service(now=now, soc=10.0, pace=1.97), now, 10.0)
+        assert 40.0 < soc < 55.0
+
+    def test_tomorrow_starts_the_afternoon_from_the_floor(self):
+        now = datetime(2026, 12, 13, 21, 5, tzinfo=TIMEZONE)
+        service = _service(now=now, soc=80.0, pace=1.97)
+        soc = _project(service, now, 80.0, tomorrow=True)
+        assert 55.0 < soc < 75.0  # three hours at 7 A from 10%
+
+    def test_a_t3_sale_still_ahead_restarts_the_charge_after_it(self):
+        now = datetime(2026, 12, 14, 12, 0, tzinfo=TIMEZONE)
+        service = _service(now=now, soc=90.0, pace=1.97, sale=_sale(14))
+        soc = _project(service, now, 90.0)
+        assert 10.0 < soc < 35.0  # one hour at 7 A after the 14:00 sale
+
+    def test_a_cut_sale_does_not_count(self):
+        now = datetime(2026, 12, 14, 12, 0, tzinfo=TIMEZONE)
+        service = _service(now=now, soc=90.0, sale=_sale(13, cut=True))
+        assert _project(service, now, 90.0) == 100.0
+
+    def test_after_t2_began_the_reading_stands(self):
+        now = datetime(2026, 12, 14, 16, 30, tzinfo=TIMEZONE)
+        assert _project(_service(now=now, soc=42.0), now, 42.0) == 42.0
+
+    def test_without_the_afternoon_charge_the_level_stays(self):
+        now = datetime(2026, 12, 14, 14, 0, tzinfo=TIMEZONE)
+        service = _service(now=now, soc=60.0, charge_enabled=False)
+        assert _project(service, now, 60.0) == 60.0

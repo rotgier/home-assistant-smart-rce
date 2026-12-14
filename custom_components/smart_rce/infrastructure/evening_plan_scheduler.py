@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any, Final
 from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.helpers.event import async_track_time_change
 
+from ..application.plan_application import PlanOutcome
 from .evening_plan_notifier import notify_evening_plan, notify_evening_plan_failed
 
 if TYPE_CHECKING:
@@ -182,10 +183,16 @@ class EveningPlanScheduler:
             return
         if not self._ems.rce_prices.has_tomorrow:
             return  # without tomorrow's morning the veto is off: keep the revision's plan
-        await self._plan_and_apply(now, for_tomorrow=False)
+        await self._plan_and_apply(now, for_tomorrow=False, quiet_when_deferred=True)
 
-    async def _plan_and_apply(self, now: datetime, *, for_tomorrow: bool) -> bool:
-        """Build the plan, write it to the slots, report. False = try again later."""
+    async def _plan_and_apply(
+        self, now: datetime, *, for_tomorrow: bool, quiet_when_deferred: bool = False
+    ) -> bool:
+        """Build the plan, write it to the slots, report. False = try again later.
+
+        `quiet_when_deferred` — the 15:55 latch: a hand-set evening was already
+        reported by the afternoon revision, no second "kept your setting".
+        """
         plan = self._ems.build_evening_plan(for_tomorrow=for_tomorrow)
         if plan is None:
             _LOGGER.debug("Evening plan unavailable (prices or calendar missing)")
@@ -193,6 +200,11 @@ class EveningPlanScheduler:
         application = await self._ems.battery_schedule_service.adopt_evening_plan(
             plan, now
         )
+        if (
+            quiet_when_deferred
+            and application.outcome is PlanOutcome.DEFERRED_TO_MANUAL
+        ):
+            return True
         await notify_evening_plan(
             self._hass, plan, application=application, for_tomorrow=for_tomorrow
         )

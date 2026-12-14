@@ -106,6 +106,7 @@ class EveningPlan:
         overruled_by_morning: bool = False,
         export_threshold: float = EXPORT_THRESHOLD,
         all_out: EveningAllOutChoice | None = None,
+        latched_all_out: int | None = None,
     ) -> None:
         self._day = day
         self._prices = prices
@@ -116,6 +117,7 @@ class EveningPlan:
         self._overruled_by_morning = overruled_by_morning
         self._export_threshold = export_threshold
         self._all_out = all_out
+        self._latched_all_out = latched_all_out
 
     @classmethod
     def plans_tomorrow_at(
@@ -165,6 +167,7 @@ class EveningPlan:
         tomorrow: RceDayPrices | None = None,
         export_threshold: float = EXPORT_THRESHOLD,
         all_out_inputs: EveningAllOutInputs | None = None,
+        latched_all_out: int | None = None,
     ) -> EveningPlan:
         """Build the plan for `day`. `tomorrow` absent = morning filter off.
 
@@ -173,6 +176,9 @@ class EveningPlan:
         of the day revisits it. `export_threshold` is the user's bar
         (`number.ems_export_threshold`); EXPORT_THRESHOLD is its default.
         `all_out_inputs` absent = the ladder only (no all-out valuation).
+        `latched_all_out` — the pair already chosen for an evening under way:
+        once T2 has begun the choice is not valued again (the battery level
+        then reflects the choice itself), the plan keeps the pair as set.
         """
         max_morning_price = (
             tomorrow.max_gross_in(cls.MORNING_LOOKAHEAD) if tomorrow else 0.0
@@ -183,7 +189,10 @@ class EveningPlan:
         unfiltered, _ = cls._windows_for(day, prices, is_workday, 0.0, export_threshold)
         overruled = len(windows) < len(unfiltered)
         all_out = None
-        if is_workday and all_out_inputs is not None:
+        if is_workday and latched_all_out is not None:
+            windows = (EveningWindow.all_out(latched_all_out),)
+            slots = (cls._ALL_OUT_SLOT,)
+        elif is_workday and all_out_inputs is not None:
             all_out = cls._all_out_choice(
                 day,
                 prices,
@@ -205,6 +214,7 @@ class EveningPlan:
             overruled_by_morning=overruled,
             export_threshold=export_threshold,
             all_out=all_out,
+            latched_all_out=latched_all_out if is_workday else None,
         )
 
     @classmethod
@@ -255,7 +265,9 @@ class EveningPlan:
     @property
     def all_out_start(self) -> int | None:
         """First hour of the all-out pair when the plan goes all out, else None."""
-        return self._all_out.pair_start if self._all_out is not None else None
+        if self._all_out is not None:
+            return self._all_out.pair_start
+        return self._latched_all_out
 
     @property
     def is_empty(self) -> bool:

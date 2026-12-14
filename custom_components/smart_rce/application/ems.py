@@ -66,6 +66,7 @@ from custom_components.smart_rce.domain.water_heater import WaterHeaterManager
 from custom_components.smart_rce.domain.water_heater_reserved_policy import (
     WaterHeaterReservedInput,
 )
+from custom_components.smart_rce.tariff.zones import evening_peak, is_winter
 
 if TYPE_CHECKING:
     from custom_components.smart_rce.domain.evening_all_out import EveningAllOutInputs
@@ -355,10 +356,8 @@ class Ems:
                 return None  # tomorrow's dear-day choice not made yet; retry
             if not may_sell:
                 morning = None
-        all_out_inputs = (
-            self._evening_all_out_inputs(day_prices, tomorrow=for_tomorrow)
-            if self._evening_all_out_inputs is not None and is_workday
-            else None
+        all_out_inputs, latched = self._evening_all_out_for(
+            day_prices, is_workday=is_workday, for_tomorrow=for_tomorrow
         )
         return EveningPlan.for_day(
             day_prices.day,
@@ -367,7 +366,30 @@ class Ems:
             tomorrow=morning,
             export_threshold=self.battery_schedule_service.export_threshold,
             all_out_inputs=all_out_inputs,
+            latched_all_out=latched,
         )
+
+    def _evening_all_out_for(
+        self, prices: RceDayPrices, *, is_workday: bool, for_tomorrow: bool
+    ) -> tuple[EveningAllOutInputs | None, int | None]:
+        """Return the all-out valuation inputs, or the pair latched once T2 began.
+
+        Winter workdays only: the summer T2 (19-22) has the sun's charge in
+        the battery, which the T2 projection does not model. From the start of
+        T2 the evening is not valued again (`EveningPlan.for_day`).
+        """
+        if not is_workday or not is_winter(prices.day):
+            return None, None
+        now = self.last_input_state.now if self.last_input_state is not None else None
+        if (
+            not for_tomorrow
+            and now is not None
+            and now.hour >= evening_peak(prices.day).start
+        ):
+            return None, self.battery_schedule_service.evening_all_out_start(now)
+        if self._evening_all_out_inputs is None:
+            return None, None
+        return self._evening_all_out_inputs(prices, tomorrow=for_tomorrow), None
 
     def _morning_may_sell(self, tomorrow: RceDayPrices) -> bool | None:
         """Tell whether tomorrow morning may sell, so it may veto tonight.
