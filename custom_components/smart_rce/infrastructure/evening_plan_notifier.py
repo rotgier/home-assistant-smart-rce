@@ -93,12 +93,26 @@ def _window(entry: BatteryScheduleEntry) -> str:
 
 
 def _describe(plan: EveningPlan) -> str:
-    """Plan in the user's language — windows, or why there are none."""
+    """Plan in the user's language — windows, or why there are none.
+
+    A workday evening valued for the all-out adds both variants' value, the
+    deposit and the cash apart (ADR-028: new sale rules show both measures).
+    """
+    text = _describe_windows(plan)
+    if plan.all_out is not None:
+        text += "\n" + plan.all_out.describe()
+    return text
+
+
+def _describe_windows(plan: EveningPlan) -> str:
     if plan.windows:
-        return " + ".join(
+        windows = " + ".join(
             f"{w.start:%H:%M}-{w.end:%H:%M} do {w.target_soc:.0f}%"
             for w in plan.windows
         )
+        if plan.all_out_start is not None:
+            return f"NA MAKSA {windows} (bateria stoi w T2 przed tą parą)"
+        return windows
     if plan.max_morning_price > 0:
         return (
             f"brak okna (rano jutro {plan.max_morning_price:.0f} zł/MWh brutto "

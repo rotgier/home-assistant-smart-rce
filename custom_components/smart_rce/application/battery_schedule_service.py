@@ -461,6 +461,10 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         """UI write from `number.ems_export_threshold`. Persists + notifies."""
         await self._persist_and_notify(self._repo.schedule.set_export_threshold(value))
 
+    def evening_all_out_start(self, now: datetime) -> int | None:
+        """First hour of tonight's all-out pair, None when the evening is no all-out."""
+        return self._repo.schedule.evening_all_out_start_on(now.date())
+
     def sale_planned_ahead(self, now: datetime) -> bool:
         """Tell whether a sale is planned that the battery should be held for.
 
@@ -739,6 +743,7 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         # Dated so that tomorrow's windows written tonight stay still until
         # tomorrow (see `BatterySchedule.stamp_evening`).
         changed |= schedule.stamp_evening(plan.day)
+        changed |= schedule.set_evening_all_out(plan.day, plan.all_out_start)
         if may_override:
             changed |= schedule.release_evening_to_proposer()
         await self._persist_and_notify(changed)

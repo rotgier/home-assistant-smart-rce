@@ -8,6 +8,10 @@ Two runs, planning the same evening from different vantage points:
 - **from 14:00, every five minutes** — replans the evening now under way, this
   time with tomorrow's morning prices available to veto it. Stops for the day
   once those prices are in and the plan has been applied.
+- **15:55** — replans the evening once more right before T2: the all-out
+  valuation (`EveningAllOutChoice`) then starts from the battery as the
+  afternoon charge leaves it, not from a projection (user's decision
+  14.12.2026). Reports only when the slots moved.
 
 Both runs report through `script.notify_text`, so the plan lands in Telegram
 without a voice call.
@@ -47,6 +51,9 @@ _EVENING_RUN_MINUTE: Final[int] = 5
 # the T1 reserve and tomorrow morning's plan already had (user's decision).
 _AFTERNOON_HOURS: Final[list[int]] = list(range(14, 22))
 _AFTERNOON_MINUTES: Final[list[int]] = list(range(0, 60, 5))
+# Right before the winter T2 (16:00) — off-season it simply re-plans today.
+_LATCH_HOUR: Final[int] = 15
+_LATCH_MINUTE: Final[int] = 55
 
 
 class EveningPlanScheduler:
@@ -76,6 +83,13 @@ class EveningPlanScheduler:
                 hour=_AFTERNOON_HOURS,
                 minute=_AFTERNOON_MINUTES,
                 second=30,
+            ),
+            async_track_time_change(
+                self._hass,
+                self._guarded(self._run_latch, "zatrzaśnięcie przed T2"),
+                hour=_LATCH_HOUR,
+                minute=_LATCH_MINUTE,
+                second=45,
             ),
         ]
         return self._stop
@@ -154,6 +168,21 @@ class EveningPlanScheduler:
             return  # keep polling; prices are late
         if await self._plan_and_apply(now, for_tomorrow=False):
             self._revised_evening_on = now.date()
+
+    async def _run_latch(self, now: datetime) -> None:
+        """Re-plan this evening from the battery as it stands right before T2.
+
+        The afternoon charge is nearly done, so the all-out valuation reads the
+        real level instead of the projection the earlier runs used. A hand-set
+        evening still wins (`adopt_evening_plan`); unchanged slots stay silent.
+        """
+        if self._ems.battery_schedule_service.plans_tomorrow_at(now):
+            return
+        if self._ems.battery_schedule_service.is_discharging_now:
+            return
+        if not self._ems.rce_prices.has_tomorrow:
+            return  # without tomorrow's morning the veto is off: keep the revision's plan
+        await self._plan_and_apply(now, for_tomorrow=False)
 
     async def _plan_and_apply(self, now: datetime, *, for_tomorrow: bool) -> bool:
         """Build the plan, write it to the slots, report. False = try again later."""

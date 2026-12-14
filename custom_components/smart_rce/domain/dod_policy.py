@@ -39,6 +39,10 @@ Phase classification + decisions:
 - **EVENING_DISCHARGE** (T2 of a workday): direct DoD=90 — the house draws
   the battery through the expensive zone; the evening slots sell
   (`ems_interventions_blocked`).
+- **HOLD_FOR_EVENING_SALE** (T2 of a workday, before an all-out pair): direct
+  DoD=0 — the evening plan sells the whole battery in a later pair of T2 hours
+  (`EveningAllOutChoice`, user's decision 14.12.2026), so the house buys at T2
+  until the pair rather than eating what the pair would sell.
 - Every other hour from 13:00 to 07:00 — a summer workday's afternoon, after
   a workday's T2, the night, and on a day off the afternoon and the evening —
   follows one rule (user's decision 17.10.2026,
@@ -72,6 +76,7 @@ Coordination with GridExportManager (POSITIVE / NEGATIVE intervention):
     | HOLD_FOR_T2        | False (DoD=0 direct)  | rare (SoC ceil)  | yes      |
     | HOLD_FOR_T2        | False (DoD=0 direct)  | rare (SoC ceil)  | yes      |
     | HOLD_FOR_SALE      | False (DoD=0 direct)  | rare (SoC ceil)  | yes      |
+    | HOLD_FOR_EVENING_SALE | False (DoD=0 direct) | rare (SoC ceil) | yes      |
     | RESERVE_FLOOR      | dual-trigger          | yes (1st line)   | yes      |
     | RELEASED           | dual-trigger          | yes (1st line)   | yes      |
     | EVENING_DISCHARGE  | False (DoD=90 direct) | rare             | yes      |
@@ -128,6 +133,7 @@ class Phase(Enum):
     WORKDAY_POST_CHARGE = "workday_post_charge"  # start_charge..13:00, workday
     HOLD_FOR_T2 = "hold_for_t2"  # winter workday 13:00-16:00, keep it for T2
     EVENING_DISCHARGE = "evening_discharge"  # T2 of a workday
+    HOLD_FOR_EVENING_SALE = "hold_for_evening_sale"  # T2 before an all-out pair
     HOLD_FOR_SALE = "hold_for_sale"  # 13:00..07:00 off T2, a sale planned
     RESERVE_FLOOR = "reserve_floor"  # 13:00..07:00 off T2, workday morning ahead
     RELEASED = "released"  # 13:00..07:00 off T2, otherwise
@@ -153,6 +159,7 @@ DIRECT_PHASE_DOD: dict[Phase, int] = {
     # explicit schedule/user override can discharge through.
     Phase.HOLD_FOR_T2: 0,  # winter workday afternoon — T3 now, battery for T2
     Phase.EVENING_DISCHARGE: 90,  # workday T2 — the house draws the battery
+    Phase.HOLD_FOR_EVENING_SALE: 0,  # workday T2 before an all-out pair
     Phase.HOLD_FOR_SALE: 0,  # a sale planned — keep it for that
     Phase.NIGHT_PRESERVE: 0,  # workday morning ahead, reserve unknown
     Phase.WEEKEND_MORNING: 0,  # weekend rano — passive PV capture
@@ -198,6 +205,7 @@ class DodPolicy:
         start_charge_hour_override: time | None = None,
         sale_planned: bool | None = None,
         reserve_floor: int | None = None,
+        evening_sale_start: int | None = None,
     ) -> None:
         """Compute target_dod for this tick.
 
@@ -209,6 +217,8 @@ class DodPolicy:
           evening slot still ahead today, or the morning ahead's plan at or
           above the export bar); None while unknown
         - `reserve_floor` — the T1 reserve of the morning ahead, None if none
+        - `evening_sale_start` — first hour of tonight's all-out pair, None if
+          the evening is no all-out
 
         Mutates target_dod + current_phase + _override_set_phase + _prev_block.
 
@@ -222,6 +232,7 @@ class DodPolicy:
             start_charge_hour_override,
             sale_planned,
             reserve_floor,
+            evening_sale_start,
         )
 
         if new_phase == Phase.UNKNOWN:
@@ -278,13 +289,14 @@ class DodPolicy:
             return True
         return current_phase == self._override_set_phase
 
-    def _compute_phase(
+    def _compute_phase(  # noqa: PLR0917 — one caller, the tick's inputs
         self,
         state: InputState,
         ems_interventions_blocked: bool = False,
         start_charge_hour_override: time | None = None,
         sale_planned: bool | None = None,
         reserve_floor: int | None = None,
+        evening_sale_start: int | None = None,
     ) -> Phase:
         """Dispatch to phase by priority — first match wins.
 
@@ -310,6 +322,8 @@ class DodPolicy:
                 if hour < t2.start and is_winter(state.now.date()):
                     return Phase.HOLD_FOR_T2
                 if hour in t2:
+                    if evening_sale_start is not None and hour < evening_sale_start:
+                        return Phase.HOLD_FOR_EVENING_SALE
                     return Phase.EVENING_DISCHARGE
         return self._hold_phase(state, sale_planned, reserve_floor)
 

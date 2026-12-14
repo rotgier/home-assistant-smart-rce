@@ -111,6 +111,7 @@ class BatterySchedule:
         dear_day_latch: tuple[date, str] | None = None,
         t3_peak_latch: T3PeakPlan | None = None,
         night_charge_limit: tuple[date, float] | None = None,
+        evening_all_out: tuple[date, int] | None = None,
     ) -> None:
         self._today: dict[SlotKind, BatteryScheduleEntry] = (
             dict(today)
@@ -177,6 +178,12 @@ class BatterySchedule:
         # so it is the cautious pace for a charge planned later on while the
         # reading itself says nothing (a full battery). Persisted.
         self._night_charge_limit = night_charge_limit
+        # The evening the planner sent all out, and the first hour of its pair
+        # (user's decision 14.12.2026): the T2 hours before the pair hold the
+        # battery (`DodPolicy`). Cleared by a hand edit of an evening slot — the
+        # user then owns the evening. Persisted: a restart at 16:30 must still
+        # hold the battery for a 17:00 pair.
+        self._evening_all_out = evening_all_out
         # Today's slot engagements, for the dashboard. Persisted so a restart
         # in the middle of the day — or of a session — keeps what already ran.
         self._sessions: list[SlotSession] = list(sessions or [])
@@ -297,6 +304,7 @@ class BatterySchedule:
         if changed and cmd.scope == "today" and cmd.kind in _EVENING_KINDS:
             self._evening_hand_set_day = today
             self.stamp_evening(today)
+            self._evening_all_out = None
         return changed
 
     @property
@@ -339,6 +347,29 @@ class BatterySchedule:
         """
         entries = (self._effective_entry(kind, day) for kind in _EVENING_KINDS)
         return sorted((e for e in entries if e.enabled), key=lambda e: e.start)
+
+    def set_evening_all_out(self, day: date, start: int | None) -> bool:
+        """Record (or with None drop) the all-out pair of `day`'s evening. True if changed."""
+        record = (day, start) if start is not None else None
+        if self._evening_all_out == record:
+            return False
+        self._evening_all_out = record
+        return True
+
+    def evening_all_out_start_on(self, day: date) -> int | None:
+        """First hour of `day`'s all-out pair while its slot still holds it, else None.
+
+        The slot check guards against the pair's window having moved since
+        (an edit that bypassed the hand-set path, a later plan): the hold must
+        never keep the battery for a sale that is no longer set.
+        """
+        if self._evening_all_out is None or self._evening_all_out[0] != day:
+            return None
+        start = self._evening_all_out[1]
+        entry = self._effective_entry(SlotKind.DISCHARGE_EVENING_EARLY, day)
+        if not entry.enabled or entry.start != time(start):
+            return None
+        return start
 
     def evening_is_hand_set_on(self, day: date) -> bool:
         """Tell whether the user edited an evening slot by hand on `day`."""
@@ -1144,6 +1175,11 @@ class BatterySchedule:
                 if self._night_charge_limit is not None
                 else None
             ),
+            "evening_all_out": (
+                [self._evening_all_out[0].isoformat(), self._evening_all_out[1]]
+                if self._evening_all_out is not None
+                else None
+            ),
         }
 
     @classmethod
@@ -1233,6 +1269,13 @@ class BatterySchedule:
             except (TypeError, ValueError, IndexError):
                 night_charge_limit = None
 
+        evening_all_out: tuple[date, int] | None = None
+        if raw := data.get("evening_all_out"):
+            try:
+                evening_all_out = (date.fromisoformat(raw[0]), int(raw[1]))
+            except (TypeError, ValueError, IndexError):
+                evening_all_out = None
+
         return cls(
             today={k: _entry("today", k) for k in SlotKind},
             tomorrow={k: _entry("tomorrow", k) for k in SlotKind},
@@ -1256,4 +1299,5 @@ class BatterySchedule:
             dear_day_latch=dear_day_latch,
             t3_peak_latch=t3_peak_latch,
             night_charge_limit=night_charge_limit,
+            evening_all_out=evening_all_out,
         )

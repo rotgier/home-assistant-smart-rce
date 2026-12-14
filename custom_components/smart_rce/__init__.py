@@ -23,6 +23,7 @@ from .application.day_off_charge_service import (
 )
 from .application.ems import Ems
 from .application.energy_balance_service import EnergyBalanceService
+from .application.evening_all_out_service import EveningAllOutService
 from .application.forecast_score_service import ForecastScoreService
 from .application.morning_charge_service import MorningChargeService
 from .application.morning_discharge_service import MorningDischargeService
@@ -260,6 +261,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartRceConfigEntry) -> 
     # Afternoon T3 sale (DISCHARGE_T3_PEAK), same tick; latched at 13:00.
     t3_peak = T3PeakService(ems, pv_surplus, dt_util.now)
 
+    # Evening all-out (user's decision 14.12.2026): the evening planner values
+    # the ladder against emptying the battery in the dearest pair of T2 hours.
+    ems.attach_evening_all_out_inputs(
+        EveningAllOutService(ems, pv_surplus, dt_util.now).inputs_for
+    )
+
     @callback
     def _refresh_morning_discharge(_now: object) -> None:
         morning_charge.refresh()
@@ -496,6 +503,7 @@ def live_reload() -> None:
     # `target[cmd.kind]` in apply_slot_command then raises KeyError and the
     # evening planner stops applying plans. Cost us the 21:05 and 22:05 runs
     # on 02.10 and three more hours of the afternoon sweep on 03.10.
+    reload(import_module("custom_components.smart_rce.domain.evening_all_out"))
     reload(import_module("custom_components.smart_rce.domain.evening_plan"))
     # battery_charge_policy imports ChargeStartShift — reload the shift first.
     reload(import_module("custom_components.smart_rce.domain.charge_start_shift"))
@@ -553,6 +561,9 @@ def live_reload() -> None:
     )
     # t3_peak_service builds T3PeakPlan for the aggregate — after battery_schedule.
     reload(import_module("custom_components.smart_rce.application.t3_peak_service"))
+    reload(
+        import_module("custom_components.smart_rce.application.evening_all_out_service")
+    )
     # night_charge_report compares SlotKind / DearDayVariant — after battery_schedule.
     reload(import_module("custom_components.smart_rce.application.night_charge_report"))
     reload(

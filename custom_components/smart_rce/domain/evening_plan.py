@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime, time
-from typing import ClassVar, Final
+from typing import TYPE_CHECKING, ClassVar, Final
 
 from ..tariff import evening_peak
 from .battery_schedule import (
@@ -27,7 +27,11 @@ from .battery_schedule import (
     SlotCommand,
     SlotKind,
 )
+from .evening_all_out import EveningAllOutChoice
 from .rce import RceDayPrices
+
+if TYPE_CHECKING:
+    from .evening_all_out import EveningAllOutInputs
 
 
 class EveningPlan:
@@ -87,6 +91,8 @@ class EveningPlan:
         SlotKind.DISCHARGE_EVENING_MID,
         SlotKind.DISCHARGE_EVENING_LATE,
     )
+    # The all-out pair takes one two-hour window, like a day off's pair.
+    _ALL_OUT_SLOT: Final[SlotKind] = SlotKind.DISCHARGE_EVENING_EARLY
 
     def __init__(
         self,
@@ -99,6 +105,7 @@ class EveningPlan:
         max_morning_price: float = 0.0,
         overruled_by_morning: bool = False,
         export_threshold: float = EXPORT_THRESHOLD,
+        all_out: EveningAllOutChoice | None = None,
     ) -> None:
         self._day = day
         self._prices = prices
@@ -108,6 +115,7 @@ class EveningPlan:
         self._max_morning_price = max_morning_price
         self._overruled_by_morning = overruled_by_morning
         self._export_threshold = export_threshold
+        self._all_out = all_out
 
     @classmethod
     def plans_tomorrow_at(
@@ -156,6 +164,7 @@ class EveningPlan:
         is_workday: bool,
         tomorrow: RceDayPrices | None = None,
         export_threshold: float = EXPORT_THRESHOLD,
+        all_out_inputs: EveningAllOutInputs | None = None,
     ) -> EveningPlan:
         """Build the plan for `day`. `tomorrow` absent = morning filter off.
 
@@ -163,6 +172,7 @@ class EveningPlan:
         against, so the evening is judged on its own merits and the later run
         of the day revisits it. `export_threshold` is the user's bar
         (`number.ems_export_threshold`); EXPORT_THRESHOLD is its default.
+        `all_out_inputs` absent = the ladder only (no all-out valuation).
         """
         max_morning_price = (
             tomorrow.max_gross_in(cls.MORNING_LOOKAHEAD) if tomorrow else 0.0
@@ -171,6 +181,20 @@ class EveningPlan:
             day, prices, is_workday, max_morning_price, export_threshold
         )
         unfiltered, _ = cls._windows_for(day, prices, is_workday, 0.0, export_threshold)
+        overruled = len(windows) < len(unfiltered)
+        all_out = None
+        if is_workday and all_out_inputs is not None:
+            all_out = cls._all_out_choice(
+                day,
+                prices,
+                windows,
+                all_out_inputs,
+                max_morning_price,
+                export_threshold,
+            )
+            if all_out.pair_start is not None:
+                windows = (EveningWindow.all_out(all_out.pair_start),)
+                slots = (cls._ALL_OUT_SLOT,)
         return cls(
             day,
             prices,
@@ -178,8 +202,40 @@ class EveningPlan:
             windows=windows,
             slots=slots,
             max_morning_price=max_morning_price,
-            overruled_by_morning=len(windows) < len(unfiltered),
+            overruled_by_morning=overruled,
             export_threshold=export_threshold,
+            all_out=all_out,
+        )
+
+    @classmethod
+    def _all_out_choice(  # noqa: PLR0913, PLR0917 — the evening's inputs, one caller
+        cls,
+        day: date,
+        prices: RceDayPrices,
+        ladder: tuple[EveningWindow, ...],
+        inputs: EveningAllOutInputs,
+        max_morning_price: float,
+        export_threshold: float,
+    ) -> EveningAllOutChoice:
+        """Value the ladder against the T2 pairs that clear the planner's bars.
+
+        A pair takes part when both its hours clear the export bar and beat
+        tomorrow morning outright — the same bars a ladder rung faces.
+        """
+        peak = evening_peak(day)
+        clears = set(
+            prices.hours_clearing(
+                peak, at_least=export_threshold, above=max_morning_price
+            )
+        )
+        return EveningAllOutChoice.decide(
+            day,
+            inputs.hours,
+            soc=inputs.soc,
+            t2_hours=peak,
+            rungs=[(w.hours[0], w.target_soc) for w in ladder],
+            pair_starts=[h for h in peak if h in clears and h + 1 in clears],
+            residual_value=inputs.residual_value,
         )
 
     @property
@@ -190,6 +246,16 @@ class EveningPlan:
     @property
     def windows(self) -> tuple[EveningWindow, ...]:
         return self._windows
+
+    @property
+    def all_out(self) -> EveningAllOutChoice | None:
+        """The all-out valuation of a workday evening; None when not valued."""
+        return self._all_out
+
+    @property
+    def all_out_start(self) -> int | None:
+        """First hour of the all-out pair when the plan goes all out, else None."""
+        return self._all_out.pair_start if self._all_out is not None else None
 
     @property
     def is_empty(self) -> bool:
@@ -215,6 +281,8 @@ class EveningPlan:
         """One line for the Telegram summary."""
         if self._windows:
             hours = ", ".join(w.describe() for w in self._windows)
+            if self.all_out_start is not None:
+                return f"all out: {hours}"
             return f"windows: {hours}"
         if self._max_morning_price > 0:
             return (
@@ -369,6 +437,15 @@ class EveningWindow:
             hours=hours,
             target_soc=cls.FULL_TARGET_SOC,
             behavior=cls._behavior_for(hours, prices),
+        )
+
+    @classmethod
+    def all_out(cls, start: int) -> EveningWindow:
+        """Build the workday all-out pair from `start`: full power down to the floor."""
+        return cls(
+            hours=(start, start + 1),
+            target_soc=cls.FULL_TARGET_SOC,
+            behavior=SlotBehavior.IMMEDIATE,
         )
 
     @classmethod

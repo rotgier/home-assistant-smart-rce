@@ -68,6 +68,7 @@ from custom_components.smart_rce.domain.water_heater_reserved_policy import (
 )
 
 if TYPE_CHECKING:
+    from custom_components.smart_rce.domain.evening_all_out import EveningAllOutInputs
     from custom_components.smart_rce.infrastructure.dod_policy_actuator import (
         DodPolicyActuator,
     )
@@ -123,6 +124,18 @@ class Ems:
         self._dod_logger = dod_logger
         self._dod_actuator = dod_actuator
         self._goodwe_ems_actuator = goodwe_ems_actuator
+        # The evening all-out's inputs (`EveningAllOutService.inputs_for`):
+        # built from the PV surplus profile, which Ems does not own — attached
+        # once the service exists. None: the planner keeps to its ladder.
+        self._evening_all_out_inputs: (
+            Callable[..., EveningAllOutInputs | None] | None
+        ) = None
+
+    def attach_evening_all_out_inputs(
+        self, provider: Callable[..., EveningAllOutInputs | None]
+    ) -> None:
+        """Attach `EveningAllOutService.inputs_for` (wired in `__init__`)."""
+        self._evening_all_out_inputs = provider
 
     def update_state(self, state: InputState) -> None:
         self.last_input_state = state
@@ -204,6 +217,11 @@ class Ems:
             ),
             reserve_floor=(
                 self.battery_schedule_service.reserve_floor(state.now)
+                if state.now is not None
+                else None
+            ),
+            evening_sale_start=(
+                self.battery_schedule_service.evening_all_out_start(state.now)
                 if state.now is not None
                 else None
             ),
@@ -337,12 +355,18 @@ class Ems:
                 return None  # tomorrow's dear-day choice not made yet; retry
             if not may_sell:
                 morning = None
+        all_out_inputs = (
+            self._evening_all_out_inputs(day_prices, tomorrow=for_tomorrow)
+            if self._evening_all_out_inputs is not None and is_workday
+            else None
+        )
         return EveningPlan.for_day(
             day_prices.day,
             day_prices,
             is_workday=is_workday,
             tomorrow=morning,
             export_threshold=self.battery_schedule_service.export_threshold,
+            all_out_inputs=all_out_inputs,
         )
 
     def _morning_may_sell(self, tomorrow: RceDayPrices) -> bool | None:

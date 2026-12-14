@@ -328,7 +328,9 @@ async def test_deferred_message_says_the_plan_was_not_set():
     )
 
     hass = SimpleNamespace(services=SimpleNamespace(async_call=AsyncMock()))
-    plan = SimpleNamespace(windows=[], max_morning_price=0.0)
+    plan = SimpleNamespace(
+        windows=[], max_morning_price=0.0, all_out=None, all_out_start=None
+    )
     await notify_evening_plan(
         hass,
         plan,
