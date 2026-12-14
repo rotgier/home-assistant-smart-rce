@@ -394,7 +394,7 @@ class Ems:
     def _morning_may_sell(self, tomorrow: RceDayPrices) -> bool | None:
         """Tell whether tomorrow morning may sell, so it may veto tonight.
 
-        A dear workday run as FULL charges the night to 100% and sells nothing
+        A dear workday run as FULL (or FULL_SALE) charges the night to 100% and sells nothing of tonight's
         in the morning (`MorningDischargeService`): energy kept for it only
         replaces a T3 night purchase, so tonight's T2 hours stand on their own
         (user's decision 17.11.2026; on 16.11 the 08:00 price of 1536 vetoed
@@ -409,7 +409,9 @@ class Ems:
         choice = schedule.dear_day_choice_for(tomorrow.day)
         if choice is None:
             return None
-        return choice.chosen is not DearDayVariant.FULL
+        # FULL_SALE (14.12.2026) sells in the morning what the night bought,
+        # not what tonight keeps: no veto either.
+        return choice.chosen is DearDayVariant.NORMAL
 
     async def replan_nearest_evening(self, now: datetime) -> EveningReplan | None:
         """Recompute and apply the plan for whichever evening comes next.

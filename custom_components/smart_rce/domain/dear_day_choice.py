@@ -27,11 +27,22 @@ bought: active energy from the deposit, distribution in cash (as
 `DayOffChargeDecision`). `NORMAL` wins only `MIN_ADVANTAGE_ZL` better: the
 forecast of the sun and the house has its error.
 
+A third variant (user's decision 14.12.2026, ADR-028 pt 3b):
+
+- `FULL_SALE` — the night charges to 100 as in `FULL`, then the battery sells
+  at full power down to the floor in the dearest adjacent pair of T1 hours;
+  the rest of T1 the house buys. The afternoon top-up refills it before T2.
+  Its wear (`CYCLE_COST_PER_KWH` per kWh sold) is charged, and so is the T3
+  sale the day gives up: from an empty battery the T3 plan finds no sale
+  (07.12.2026), so `FULL` is credited with the day's T3 gain. It wins
+  `FULL_SALE_MIN_ADVANTAGE_ZL` better than `FULL`, before `NORMAL` is asked.
+
 Pure and kept outside `battery_schedule` (`live_reload` order).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from datetime import date
 from enum import StrEnum
@@ -51,12 +62,17 @@ ROUND_TRIP: Final[float] = 0.9
 TOP_UP_HOURS: Final[int] = 3
 # User's decision 08.11.2026.
 MIN_ADVANTAGE_ZL: Final[float] = 1.0
+# User's decision 14.12.2026.
+FULL_SALE_MIN_ADVANTAGE_ZL: Final[float] = 5.0
+CYCLE_COST_PER_KWH: Final[float] = 0.25
 FULL_SOC: Final[int] = 100
+FLOOR_SOC: Final[int] = int(MIN_SOC_PERCENT)
 
 
 class DearDayVariant(StrEnum):
     FULL = "full"
     NORMAL = "normal"
+    FULL_SALE = "full_sale"
 
 
 @dataclass(frozen=True)
@@ -68,6 +84,8 @@ class DearDayChoice:
     full: VariantValue
     normal: VariantValue
     chosen: DearDayVariant
+    full_sale: VariantValue | None = None
+    t3_gain_zl: float = 0.0
 
     @classmethod
     def decide(  # noqa: PLR0913 — the day's inputs
@@ -83,42 +101,83 @@ class DearDayChoice:
         t2_hour: int,
         sale_hours: Sequence[int] = (),
         sale_target: int | None = None,
+        t3_gain_zl: float = 0.0,
     ) -> DearDayChoice:
-        """Value both variants from `soc` (the battery before the night charge)."""
+        """Value the variants from `soc` (the battery before the night charge).
+
+        `t3_gain_zl` — what the day's T3 sale is worth (`T3PeakPlan.gain_zl`),
+        lost when the morning empties the battery.
+        """
         day_ = _Day(hours, night_start_hour, night_end_hour, s0_hour, t2_hour)
         full = day_.value(DearDayVariant.FULL, soc, FULL_SOC, (), None)
         normal = day_.value(
             DearDayVariant.NORMAL, soc, reserve, tuple(sale_hours), sale_target
         )
-        chosen = (
-            DearDayVariant.NORMAL
-            if normal.value_zl - full.value_zl >= MIN_ADVANTAGE_ZL
-            else DearDayVariant.FULL
+        full_sale = day_.full_sale(soc)
+        if (
+            full_sale is not None
+            and full_sale.value_zl - (full.value_zl + t3_gain_zl)
+            >= FULL_SALE_MIN_ADVANTAGE_ZL
+        ):
+            chosen = DearDayVariant.FULL_SALE
+        elif normal.value_zl - full.value_zl >= MIN_ADVANTAGE_ZL:
+            chosen = DearDayVariant.NORMAL
+        else:
+            chosen = DearDayVariant.FULL
+        return cls(
+            day=day,
+            soc=soc,
+            full=full,
+            normal=normal,
+            chosen=chosen,
+            full_sale=full_sale,
+            t3_gain_zl=round(t3_gain_zl, 2),
         )
-        return cls(day=day, soc=soc, full=full, normal=normal, chosen=chosen)
 
     @property
     def advantage_zl(self) -> float:
         """How much better NORMAL is than FULL (negative: worse)."""
         return round(self.normal.value_zl - self.full.value_zl, 2)
 
+    @property
+    def full_sale_advantage_zl(self) -> float | None:
+        """How much better FULL_SALE is than FULL with its T3 sale; None: no pair."""
+        if self.full_sale is None:
+            return None
+        return round(
+            self.full_sale.value_zl - (self.full.value_zl + self.t3_gain_zl), 2
+        )
+
+    @property
+    def sale_pair(self) -> tuple[int, ...]:
+        """The morning pair FULL_SALE sells in when chosen, else ()."""
+        if self.chosen is not DearDayVariant.FULL_SALE or self.full_sale is None:
+            return ()
+        return self.full_sale.sale_hours
+
     def with_chosen(self, chosen: DearDayVariant) -> DearDayChoice:
         """Return the same valuation with the variant latched earlier."""
-        return DearDayChoice(
-            day=self.day,
-            soc=self.soc,
-            full=self.full,
-            normal=self.normal,
-            chosen=chosen,
-        )
+        return dataclasses.replace(self, chosen=chosen)
 
     def describe(self) -> str:
         """One line (Polish, the dashboard reads it)."""
-        return (
+        text = (
             f"drogi dzień: pełna bateria {self.full.value_zl:+.2f} zł, "
             f"zwykły dzień {self.normal.value_zl:+.2f} zł "
             f"(różnica {self.advantage_zl:+.2f}, próg {MIN_ADVANTAGE_ZL:.2f}, "
             f"SOC {self.soc:.0f}%)"
+        )
+        sale = self.full_sale
+        if sale is None or not sale.sale_hours:
+            return text
+        first = sale.sale_hours[0]
+        return (
+            f"{text}; pełna + sprzedaż {first:02d}–{first + 2:02d} "
+            f"{sale.value_zl:+.2f} zł (depozyt {sale.deposit_zl:+.2f}, "
+            f"gotówka {sale.cash_zl:+.2f}, zużycie {sale.wear_zl:+.2f}) wobec "
+            f"pełnej z T3 {self.full.value_zl + self.t3_gain_zl:+.2f} zł "
+            f"(różnica {self.full_sale_advantage_zl:+.2f}, "
+            f"próg {FULL_SALE_MIN_ADVANTAGE_ZL:.2f})"
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -128,7 +187,14 @@ class DearDayChoice:
             "chosen": self.chosen.value,
             "advantage_zl": self.advantage_zl,
             "min_advantage_zl": MIN_ADVANTAGE_ZL,
-            "variants": [self.full.to_dict(), self.normal.to_dict()],
+            "full_sale_advantage_zl": self.full_sale_advantage_zl,
+            "full_sale_min_advantage_zl": FULL_SALE_MIN_ADVANTAGE_ZL,
+            "t3_gain_zl": self.t3_gain_zl,
+            "variants": [
+                v.to_dict()
+                for v in (self.full, self.normal, self.full_sale)
+                if v is not None
+            ],
         }
 
 
@@ -161,6 +227,27 @@ class _Day:
         self._t2 = t2_hour
         # Stored energy above the floor when full (charge-side kWh).
         self._capacity = kwh_to_full(MIN_SOC_PERCENT)
+
+    def full_sale(self, soc: float) -> VariantValue | None:
+        """FULL_SALE in the dearest adjacent pair of T1 hours; None: no pair fits."""
+        t1 = range(self._night.stop, self._t2 - TOP_UP_HOURS)
+        starts = [h for h in t1 if h + 1 in t1]
+        if not starts:
+            return None
+        first = max(
+            starts,
+            key=lambda h: self._hours[h].rce_gross + self._hours[h + 1].rce_gross,
+        )
+        value = self.value(
+            DearDayVariant.FULL_SALE, soc, FULL_SOC, (first, first + 1), FLOOR_SOC
+        )
+        wear = round(value.sold_kwh * CYCLE_COST_PER_KWH, 2)
+        return dataclasses.replace(
+            value,
+            value_zl=round(value.value_zl - wear, 2),
+            wear_zl=-wear,
+            sale_hours=(first, first + 1),
+        )
 
     def value(
         self,
@@ -241,6 +328,8 @@ class VariantValue:
     cash_zl: float
     sold_kwh: float
     top_up_kwh: float
+    wear_zl: float = 0.0
+    sale_hours: tuple[int, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -251,4 +340,6 @@ class VariantValue:
             "cash_zl": self.cash_zl,
             "sold_kwh": self.sold_kwh,
             "top_up_kwh": self.top_up_kwh,
+            "wear_zl": self.wear_zl,
+            "sale_hours": list(self.sale_hours),
         }

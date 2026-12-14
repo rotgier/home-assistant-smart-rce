@@ -567,6 +567,11 @@ def live_reload() -> None:
     # night_charge_report compares SlotKind / DearDayVariant — after battery_schedule.
     reload(import_module("custom_components.smart_rce.application.night_charge_report"))
     reload(
+        import_module(
+            "custom_components.smart_rce.infrastructure.night_charge_notifier"
+        )
+    )
+    reload(
         import_module("custom_components.smart_rce.application.battery_charge_service")
     )
     reload(

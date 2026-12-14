@@ -111,6 +111,8 @@ class MorningDischargeService:
         schedule.set_dear_day_choice(day, choice)
         if choice is not None and choice.chosen is DearDayVariant.NORMAL:
             return plan, why_none
+        if choice is not None and choice.chosen is DearDayVariant.FULL_SALE:
+            return self._full_sale_plan(now, day, choice, prices, tomorrow=tomorrow)
         # A full battery pays better (or the choice lacks an input): the night
         # charge fills it for T1 and the sun goes to the grid all day.
         why = (
@@ -119,6 +121,30 @@ class MorningDischargeService:
             f"{floor.target}% zostaje w baterii"
         )
         return None, why if choice is None else f"{why}; {choice.describe()}"
+
+    @staticmethod
+    def _full_sale_plan(
+        now: datetime,
+        day: date,
+        choice: DearDayChoice,
+        prices: RceDayPrices,
+        *,
+        tomorrow: bool,
+    ) -> tuple[MorningDischargePlan | None, str | None]:
+        """Return the FULL_SALE morning: the pair's hour running now or still to come."""
+        pair = choice.sale_pair
+        hour = next((h for h in pair if tomorrow or h >= now.hour), None)
+        if hour is None:
+            return (
+                None,
+                f"drogi dzień: sprzedaż {pair[0]:02d}–{pair[-1] + 1:02d} już minęła",
+            )
+        return (
+            MorningDischargePlan.dear_day_sale(
+                day=day, hour=hour, pair=pair, gross_price=prices.gross_at(hour)
+            ),
+            None,
+        )
 
     def _normal_plan(  # noqa: PLR0913, PLR0917 — the plan day's inputs, one caller
         self,
@@ -286,6 +312,7 @@ class MorningDischargeService:
             t2_hour=surplus_window_end(day),
             sale_hours=plan.hours if plan is not None else (),
             sale_target=plan.target if plan is not None else None,
+            t3_gain_zl=self._t3_gain(day),
         )
         if now < datetime.combine(day, night.start, tzinfo=now.tzinfo):
             return choice
@@ -294,6 +321,13 @@ class MorningDischargeService:
             schedule.latch_dear_day(day, choice.chosen.value)
             return choice
         return choice.with_chosen(DearDayVariant(latched))
+
+    def _t3_gain(self, day: date) -> float:
+        """Return what `day`'s workday T3 sale is worth — given up by a FULL_SALE morning."""
+        sale = self._ems.battery_schedule_service.t3_peak_for(day)
+        if sale is None or sale.day_off or sale.cut:
+            return 0.0
+        return sale.gain_zl
 
     def _prices_for(self, day: date) -> RceDayPrices | None:
         rce = self._ems.rce_prices.rce_prices

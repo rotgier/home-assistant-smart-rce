@@ -1,4 +1,4 @@
-"""DearDayChoice — a dear workday kept full or run as a normal one (08.11.2026)."""
+"""DearDayChoice — a dear workday kept full, run as a normal one (08.11.2026) or sold in the morning (14.12.2026)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,9 @@ CONS = {4: 0.321, 5: 0.465, 6: 0.543, 7: 0.759, 8: 0.696, 9: 1.168, 10: 1.094,
         11: 0.751, 12: 0.855, 13: 1.679, 14: 0.843, 15: 0.845}  # fmt: skip
 # G13 2026 gross (zl/kWh): energy + distribution, T1 07-13, T3 otherwise.
 T1, T3 = (0.83, 0.33), (0.45, 0.18)
+# A T3 sale worth more than any morning: keeps FULL_SALE out of the FULL /
+# NORMAL tests written before it (08.11.2026).
+NO_FULL_SALE = 1000.0
 
 
 def _hours(pv_factor: float = 1.0) -> list[DearDayHour]:
@@ -52,7 +55,13 @@ def _hours(pv_factor: float = 1.0) -> list[DearDayHour]:
     return out
 
 
-def _choice(soc: float, *, pv_factor: float = 1.0, sale=(7, 8, 9)) -> DearDayChoice:
+def _choice(
+    soc: float,
+    *,
+    pv_factor: float = 1.0,
+    sale=(7, 8, 9),
+    t3_gain: float = NO_FULL_SALE,
+) -> DearDayChoice:
     return DearDayChoice.decide(
         DAY,
         _hours(pv_factor),
@@ -64,7 +73,33 @@ def _choice(soc: float, *, pv_factor: float = 1.0, sale=(7, 8, 9)) -> DearDayCho
         t2_hour=16,
         sale_hours=sale,
         sale_target=37 if sale else None,
+        t3_gain_zl=t3_gain,
     )
+
+
+class TestFullSale:
+    def test_a_dear_morning_sells_the_full_battery_in_its_dearest_pair(self):
+        # 09.11.2026: 07:00 2333, 08:00 2355 gross — the pair 07-09.
+        choice = _choice(22.0, t3_gain=0.0)
+        assert choice.chosen is DearDayVariant.FULL_SALE
+        assert choice.sale_pair == (7, 8)
+        assert choice.full_sale is not None
+        assert choice.full_sale.night_target == 100
+        assert choice.full_sale.wear_zl < 0
+        assert choice.full_sale_advantage_zl is not None
+        assert choice.full_sale_advantage_zl >= 5.0
+
+    def test_the_t3_sale_given_up_counts_against_it(self):
+        bare = _choice(22.0, t3_gain=0.0)
+        assert bare.full_sale_advantage_zl is not None
+        with_t3 = _choice(22.0, t3_gain=bare.full_sale_advantage_zl)
+        assert with_t3.chosen is not DearDayVariant.FULL_SALE
+        assert with_t3.sale_pair == ()
+
+    def test_the_describe_line_names_the_pair_and_the_cash(self):
+        text = _choice(22.0, t3_gain=0.0).describe()
+        assert "sprzedaż 07–09" in text
+        assert "gotówka" in text
 
 
 class TestDecide:
@@ -97,10 +132,10 @@ class TestDecide:
         assert choice.advantage_zl < MIN_ADVANTAGE_ZL
         assert choice.chosen is DearDayVariant.FULL
 
-    def test_to_dict_lists_both_variants(self):
+    def test_to_dict_lists_the_variants(self):
         d = _choice(99.0).to_dict()
         assert d["chosen"] == "normal"
-        assert [v["key"] for v in d["variants"]] == ["full", "normal"]
+        assert [v["key"] for v in d["variants"]] == ["full", "normal", "full_sale"]
         assert d["variants"][0]["night_target"] == 100
 
     def test_with_chosen_keeps_the_values(self):
@@ -149,6 +184,22 @@ class TestSchedule:
         assert sch.morning_charge_floor_for(DAY) is not None  # raw, for the plan
         entry = sch._effective_entry(SlotKind.CHARGE_MORNING_AUTO, DAY)
         assert entry.target_soc == 37
+
+    def test_a_full_sale_day_keeps_the_night_at_full(self):
+        sch = _schedule()
+        choice = _choice(22.0, t3_gain=0.0)
+        assert choice.chosen is DearDayVariant.FULL_SALE
+        sch.set_dear_day_choice(DAY, choice)
+        entry = sch._effective_entry(SlotKind.CHARGE_MORNING_AUTO, DAY)
+        assert entry.target_soc == 100
+
+    def test_a_full_sale_latch_reads_back(self):
+        sch = _schedule()
+        sch.latch_dear_day(DAY, DearDayVariant.FULL_SALE.value)
+        restored = BatterySchedule.from_dict(sch.to_dict())
+        assert (
+            DearDayVariant(restored.dear_day_latched(DAY)) is DearDayVariant.FULL_SALE
+        )
 
     def test_the_latch_survives_a_restart(self):
         sch = _schedule()

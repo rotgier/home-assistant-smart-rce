@@ -241,6 +241,7 @@ def _service(
     soc: float | None = 50.0,
     latch: dict | None = None,
     choices: dict | None = None,
+    t3_gain: float = 1000.0,
 ):
     """Plan for DAY at `now`; with `tomorrow` the plan for NEXT (same inputs).
 
@@ -266,6 +267,11 @@ def _service(
         set_morning_discharge_why_none=why_none.__setitem__,
         export_threshold=MorningDischargePlan.EXPORT_THRESHOLD,
         morning_charge_floor_for=lambda day: floor,
+        # A T3 sale worth more than any morning keeps FULL_SALE (14.12.2026)
+        # out of the tests written before it; `t3_gain=0` lets it compete.
+        t3_peak_for=lambda day: SimpleNamespace(
+            gain_zl=t3_gain, day_off=False, cut=False
+        ),
     )
     ems = SimpleNamespace(
         pace_charge_limit=None,
@@ -327,6 +333,29 @@ class TestService:
         assert _service(6.0, floor=dear, soc=22.0, now=_at(0, 0), latch=latch) is None
         assert latch == {}
         assert _service(6.0, floor=dear, soc=99.0, now=_at(0, 30), latch=latch)
+
+    def test_a_full_sale_day_sells_the_night_in_its_pair(self):
+        # 14.12.2026: no T3 sale to give up — the morning pair wins.
+        dear = SimpleNamespace(dear_day=True, target=100)
+        choices: dict = {}
+        prices = list(PRICES)
+        prices[8], prices[9] = 3000.0, 2900.0
+        plan = _service(
+            6.0,
+            prices=tuple(prices),
+            floor=dear,
+            soc=22.0,
+            now=_at(3, 0),
+            choices=choices,
+            t3_gain=0.0,
+        )
+        assert choices[DAY].chosen is DearDayVariant.FULL_SALE
+        assert plan is not None
+        assert plan.branch is MorningDischargeBranch.DEAR_DAY_SALE
+        assert plan.target == 10
+        assert plan.hours == choices[DAY].sale_pair == (8, 9)
+        assert plan.hour == 8
+        assert (plan.start, plan.end) == (time(8), time(10))
 
     def test_a_dear_day_without_the_battery_reading_keeps_the_night_charge(self):
         dear = SimpleNamespace(dear_day=True, target=100)

@@ -16,7 +16,12 @@ from typing import TYPE_CHECKING, Final
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
-from ..domain.dear_day_choice import MIN_ADVANTAGE_ZL, DearDayVariant
+from ..domain.battery_schedule import MorningDischargeBranch
+from ..domain.dear_day_choice import (
+    FULL_SALE_MIN_ADVANTAGE_ZL,
+    MIN_ADVANTAGE_ZL,
+    DearDayVariant,
+)
 from .battery_schedule_notifier import NOTIFY_TEXT_SCRIPT
 
 if TYPE_CHECKING:
@@ -85,6 +90,18 @@ def _why(report: NightChargeReport) -> list[str]:
         choice = report.dear_choice
         if choice is None:
             lines.append("Wybór pełna bateria / zwykły dzień jeszcze niepoliczony.")
+        elif choice.chosen is DearDayVariant.FULL_SALE and choice.full_sale is not None:
+            first = choice.sale_pair[0]
+            lines.append(
+                f"Pełna bateria i sprzedaż {first:02d}–{first + 2:02d} na maksa "
+                f"{_zl(choice.full_sale.value_zl)} (depozyt "
+                f"{_zl(choice.full_sale.deposit_zl)}, gotówka "
+                f"{_zl(choice.full_sale.cash_zl)}, zużycie baterii "
+                f"{_zl(choice.full_sale.wear_zl)}) wobec pełnej baterii z T3 "
+                f"{_zl(choice.full.value_zl + choice.t3_gain_zl)} (próg "
+                f"{_zl_plain(FULL_SALE_MIN_ADVANTAGE_ZL)}): noc do 100%, rano "
+                "sprzedaż do 10%, T1 z sieci, doładowanie w T3."
+            )
         elif choice.chosen is DearDayVariant.FULL:
             lines.append(
                 f"Pełna bateria {_zl(choice.full.value_zl)} wobec zwykłego dnia "
@@ -119,6 +136,12 @@ def _why(report: NightChargeReport) -> list[str]:
 
 def _morning(report: NightChargeReport) -> str:
     plan = report.morning_plan
+    if plan is not None and plan.branch is MorningDischargeBranch.DEAR_DAY_SALE:
+        first = plan.hours[0]
+        return (
+            f"Poranna sprzedaż: {first:02d}–{plan.hours[-1] + 1:02d} na maksa do "
+            f"{plan.target}% ({_zl_kwh(plan.gross_price / 1000)} w {plan.hour:02d}:00)."
+        )
     if plan is not None:
         return (
             f"Poranna sprzedaż: {plan.hour:02d}:00 do {plan.target}% "

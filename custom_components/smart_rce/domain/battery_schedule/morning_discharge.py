@@ -56,6 +56,9 @@ class MorningDischargeBranch(StrEnum):
     ARBITRAGE = "arbitrage"
     """Price at or above the bar: ARBITRAGE_PP above the reserve, capped at fill."""
 
+    DEAR_DAY_SALE = "dear_day_sale"
+    """A dear day run as FULL_SALE: the night's full battery sells to the floor in a pair."""
+
 
 @dataclass(frozen=True)
 class MorningDischargePlan:
@@ -67,6 +70,7 @@ class MorningDischargePlan:
     ARBITRAGE_PP: ClassVar[int] = 10
     EARLIEST_HOUR: ClassVar[int] = 7
     EARLIEST_HOUR_DAY_OFF: ClassVar[int] = 5
+    FLOOR: ClassVar[int] = 10
 
     day: date
     hour: int
@@ -122,6 +126,26 @@ class MorningDischargePlan:
         )
 
     @classmethod
+    def dear_day_sale(
+        cls, *, day: date, hour: int, pair: tuple[int, ...], gross_price: float
+    ) -> MorningDischargePlan:
+        """Build the FULL_SALE morning (`DearDayChoice`, user's decision 14.12.2026).
+
+        Full power down to the floor through the pair: one hour cannot empty a
+        full battery, so the DELAYED_TO_END slot engages as the pair opens.
+        """
+        return cls(
+            day=day,
+            hour=hour,
+            target=cls.FLOOR,
+            reserve=cls.FLOOR,
+            fill=cls.FLOOR,
+            gross_price=gross_price,
+            branch=MorningDischargeBranch.DEAR_DAY_SALE,
+            hours=pair,
+        )
+
+    @classmethod
     def best_hour(
         cls, prices: RceDayPrices, first: int, last: int, *, day_off: bool = False
     ) -> int | None:
@@ -155,19 +179,22 @@ class MorningDischargePlan:
 
     @property
     def end(self) -> time:
+        """Hour's end; a FULL_SALE morning runs to the end of its pair."""
+        if self.branch is MorningDischargeBranch.DEAR_DAY_SALE and self.hours:
+            return time(self.hours[-1] + 1, 0)
         return time(self.hour + 1, 0)
 
     def describe(self) -> str:
         """One-line source for the slot telegram: branch, hour, gross price."""
         return (
-            f"{self.branch.value} {self.hour:02d}-{self.hour + 1:02d}, "
+            f"{self.branch.value} {self.start:%H}-{self.end:%H}, "
             f"{self.gross_price:.0f} brutto, reserve {self.reserve}, sun fills {self.fill}"
         )
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "day": self.day.isoformat(),
-            "window": f"{self.hour:02d}:00-{self.hour + 1:02d}:00",
+            "window": f"{self.start:%H:%M}-{self.end:%H:%M}",
             "target": self.target,
             "reserve": self.reserve,
             "fill": self.fill,
