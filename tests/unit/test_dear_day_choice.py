@@ -213,3 +213,26 @@ class TestSchedule:
     def test_a_broken_latch_is_dropped(self, raw):
         data = _schedule().to_dict() | {"dear_day_latch": raw}
         assert BatterySchedule.from_dict(data).dear_day_latched(DAY) is None
+
+
+def test_a_full_sale_morning_runs_its_whole_pair_at_full_power():
+    from datetime import time  # noqa: PLC0415
+
+    from custom_components.smart_rce.domain.battery_schedule import (  # noqa: PLC0415
+        MorningDischargePlan,
+        SlotBehavior,
+    )
+
+    today = BatteryScheduleEntry.defaults_for_all_kinds()
+    kind = SlotKind.DISCHARGE_MORNING_AUTO
+    today[kind] = today[kind].with_enabled(True)
+    sch = BatterySchedule(today=today)
+    plan = MorningDischargePlan.dear_day_sale(
+        day=DAY, hour=8, pair=(8, 9), gross_price=3600.0
+    )
+    sch.set_morning_discharge(plan)
+    entry = sch._effective_entry(kind, DAY)
+    assert entry.enabled
+    assert (entry.start, entry.end) == (time(8), time(10))
+    assert entry.target_soc == 10
+    assert entry.behavior is SlotBehavior.IMMEDIATE

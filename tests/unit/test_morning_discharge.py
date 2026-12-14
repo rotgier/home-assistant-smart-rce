@@ -242,6 +242,8 @@ def _service(
     latch: dict | None = None,
     choices: dict | None = None,
     t3_gain: float = 1000.0,
+    pace: float | None = None,
+    t3_from_full=None,
 ):
     """Plan for DAY at `now`; with `tomorrow` the plan for NEXT (same inputs).
 
@@ -275,6 +277,7 @@ def _service(
     )
     ems = SimpleNamespace(
         pace_charge_limit=None,
+        pace_charge_kwh_per_h=pace,
         battery_schedule_service=schedule,
         last_input_state=SimpleNamespace(battery_soc=soc),
         is_workday_today=workday,
@@ -288,7 +291,9 @@ def _service(
         ),
     )
     clock = now or _at(6, 30)
-    service = MorningDischargeService(ems, surplus or _Surplus(rate), lambda: clock)
+    service = MorningDischargeService(
+        ems, surplus or _Surplus(rate), lambda: clock, t3_from_full
+    )
     service.refresh()
     if why:
         return why_none[NEXT if tomorrow else DAY]
@@ -356,6 +361,47 @@ class TestService:
         assert plan.hours == choices[DAY].sale_pair == (8, 9)
         assert plan.hour == 8
         assert (plan.start, plan.end) == (time(8), time(10))
+
+    def test_a_cold_battery_refilling_slowly_keeps_the_night_full(self):
+        # At 7 A the afternoon refills ~2 kWh an hour: short of full at T2.
+        dear = SimpleNamespace(dear_day=True, target=100)
+        prices = list(PRICES)
+        prices[8], prices[9] = 3000.0, 2900.0
+        warm: dict = {}
+        cold: dict = {}
+        for choices, pace in ((warm, None), (cold, 1.0)):
+            _service(
+                0.3,  # winter sun: the grid refills it
+                prices=tuple(prices),
+                floor=dear,
+                soc=22.0,
+                now=_at(3, 0),
+                choices=choices,
+                t3_gain=0.0,
+                pace=pace,
+            )
+        assert cold[DAY].full_sale.short_kwh > 0
+        assert cold[DAY].full_sale_advantage_zl < warm[DAY].full_sale_advantage_zl
+
+    def test_the_t3_gain_comes_from_a_full_battery_when_wired(self):
+        # 01:00: the live T3 plan starts from the evening's empty battery and
+        # finds no sale; the choice asks for the gain from a full one.
+        dear = SimpleNamespace(dear_day=True, target=100)
+        prices = list(PRICES)
+        prices[8], prices[9] = 3000.0, 2900.0
+        choices: dict = {}
+        _service(
+            6.0,
+            prices=tuple(prices),
+            floor=dear,
+            soc=10.0,
+            now=_at(1, 0),
+            choices=choices,
+            t3_gain=0.0,
+            t3_from_full=lambda day: 1000.0,
+        )
+        assert choices[DAY].t3_gain_zl == 1000.0
+        assert choices[DAY].chosen is not DearDayVariant.FULL_SALE
 
     def test_a_dear_day_without_the_battery_reading_keeps_the_night_charge(self):
         dear = SimpleNamespace(dear_day=True, target=100)

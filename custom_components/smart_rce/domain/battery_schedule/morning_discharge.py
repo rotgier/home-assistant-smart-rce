@@ -131,8 +131,8 @@ class MorningDischargePlan:
     ) -> MorningDischargePlan:
         """Build the FULL_SALE morning (`DearDayChoice`, user's decision 14.12.2026).
 
-        Full power down to the floor through the pair: one hour cannot empty a
-        full battery, so the DELAYED_TO_END slot engages as the pair opens.
+        Full power down to the floor through the pair (the schedule runs the
+        slot IMMEDIATE for this branch).
         """
         return cls(
             day=day,

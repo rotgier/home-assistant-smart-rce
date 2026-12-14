@@ -34,8 +34,11 @@ A third variant (user's decision 14.12.2026, ADR-028 pt 3b):
   the rest of T1 the house buys. The afternoon top-up refills it before T2.
   Its wear (`CYCLE_COST_PER_KWH` per kWh sold) is charged, and so is the T3
   sale the day gives up: from an empty battery the T3 plan finds no sale
-  (07.12.2026), so `FULL` is credited with the day's T3 gain. It wins
-  `FULL_SALE_MIN_ADVANTAGE_ZL` better than `FULL`, before `NORMAL` is asked.
+  (07.12.2026), so `FULL` is credited with the day's T3 gain. The top-up
+  runs at the BMS pace (a cold battery: ~2 kWh an hour), and what it leaves
+  short of full at T2 is valued at the evening's price (as `T3PeakPlan`). It
+  wins `FULL_SALE_MIN_ADVANTAGE_ZL` better than `FULL`, before `NORMAL` is
+  asked.
 
 Pure and kept outside `battery_schedule` (`live_reload` order).
 """
@@ -102,18 +105,24 @@ class DearDayChoice:
         sale_hours: Sequence[int] = (),
         sale_target: int | None = None,
         t3_gain_zl: float = 0.0,
+        top_up_kwh_per_h: float | None = None,
+        t2_shortfall_value: float = 0.0,
     ) -> DearDayChoice:
         """Value the variants from `soc` (the battery before the night charge).
 
         `t3_gain_zl` — what the day's T3 sale is worth (`T3PeakPlan.gain_zl`),
-        lost when the morning empties the battery.
+        lost when the morning empties the battery. `top_up_kwh_per_h` — the
+        afternoon top-up's pace after the sale (None: full power);
+        `t2_shortfall_value` — zl per kWh the battery is short at T2.
         """
         day_ = _Day(hours, night_start_hour, night_end_hour, s0_hour, t2_hour)
         full = day_.value(DearDayVariant.FULL, soc, FULL_SOC, (), None)
         normal = day_.value(
             DearDayVariant.NORMAL, soc, reserve, tuple(sale_hours), sale_target
         )
-        full_sale = day_.full_sale(soc)
+        full_sale = day_.full_sale(
+            soc, top_up_kwh_per_h or MAX_KWH_PER_H, t2_shortfall_value
+        )
         if (
             full_sale is not None
             and full_sale.value_zl - (full.value_zl + t3_gain_zl)
@@ -174,7 +183,8 @@ class DearDayChoice:
         return (
             f"{text}; pełna + sprzedaż {first:02d}–{first + 2:02d} "
             f"{sale.value_zl:+.2f} zł (depozyt {sale.deposit_zl:+.2f}, "
-            f"gotówka {sale.cash_zl:+.2f}, zużycie {sale.wear_zl:+.2f}) wobec "
+            f"gotówka {sale.cash_zl:+.2f}, zużycie {sale.wear_zl:+.2f}, "
+            f"brak w T2 {sale.short_zl:+.2f}) wobec "
             f"pełnej z T3 {self.full.value_zl + self.t3_gain_zl:+.2f} zł "
             f"(różnica {self.full_sale_advantage_zl:+.2f}, "
             f"próg {FULL_SALE_MIN_ADVANTAGE_ZL:.2f})"
@@ -228,7 +238,9 @@ class _Day:
         # Stored energy above the floor when full (charge-side kWh).
         self._capacity = kwh_to_full(MIN_SOC_PERCENT)
 
-    def full_sale(self, soc: float) -> VariantValue | None:
+    def full_sale(
+        self, soc: float, top_up_kwh_per_h: float, t2_shortfall_value: float
+    ) -> VariantValue | None:
         """FULL_SALE in the dearest adjacent pair of T1 hours; None: no pair fits."""
         t1 = range(self._night.stop, self._t2 - TOP_UP_HOURS)
         starts = [h for h in t1 if h + 1 in t1]
@@ -239,13 +251,20 @@ class _Day:
             key=lambda h: self._hours[h].rce_gross + self._hours[h + 1].rce_gross,
         )
         value = self.value(
-            DearDayVariant.FULL_SALE, soc, FULL_SOC, (first, first + 1), FLOOR_SOC
+            DearDayVariant.FULL_SALE,
+            soc,
+            FULL_SOC,
+            (first, first + 1),
+            FLOOR_SOC,
+            top_up_kwh_per_h=top_up_kwh_per_h,
         )
         wear = round(value.sold_kwh * CYCLE_COST_PER_KWH, 2)
+        short = round(value.short_kwh * ROUND_TRIP * t2_shortfall_value, 2)
         return dataclasses.replace(
             value,
-            value_zl=round(value.value_zl - wear, 2),
+            value_zl=round(value.value_zl - wear - short, 2),
             wear_zl=-wear,
+            short_zl=-short,
             sale_hours=(first, first + 1),
         )
 
@@ -256,6 +275,8 @@ class _Day:
         night_target: int,
         sale_hours: tuple[int, ...],
         sale_target: int | None,
+        *,
+        top_up_kwh_per_h: float = MAX_KWH_PER_H,
     ) -> VariantValue:
         level = self._level(soc)
         night_level = self._level(night_target)
@@ -292,8 +313,8 @@ class _Day:
             if h >= self._t2 - TOP_UP_HOURS:
                 # DELAYED_TO_END: as late as the remaining hours allow.
                 left = self._t2 - h - 1
-                take = max(0.0, self._capacity - level - MAX_KWH_PER_H * left)
-                take = min(take, MAX_KWH_PER_H)
+                take = max(0.0, self._capacity - level - top_up_kwh_per_h * left)
+                take = min(take, top_up_kwh_per_h)
                 level += take
                 grid -= take
                 bought += take
@@ -310,6 +331,7 @@ class _Day:
             cash_zl=round(cash, 2),
             sold_kwh=round(sold, 2),
             top_up_kwh=round(bought, 2),
+            short_kwh=round(max(0.0, self._capacity - level), 2),
         )
 
     def _level(self, soc: float) -> float:
@@ -330,6 +352,9 @@ class VariantValue:
     top_up_kwh: float
     wear_zl: float = 0.0
     sale_hours: tuple[int, ...] = ()
+    # Short of full when T2 opens (charge-side kWh) and its value at T2.
+    short_kwh: float = 0.0
+    short_zl: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -342,4 +367,6 @@ class VariantValue:
             "top_up_kwh": self.top_up_kwh,
             "wear_zl": self.wear_zl,
             "sale_hours": list(self.sale_hours),
+            "short_kwh": self.short_kwh,
+            "short_zl": self.short_zl,
         }

@@ -230,6 +230,24 @@ class T3PeakService:
         buy = hours[sell].buy_energy + hours[sell].buy_distribution
         return max([buy, *(hours[h].rce_gross for h in clearing)])
 
+    def workday_gain_from_full(self, day: date) -> float:
+        """Return what `day`'s workday T3 sale is worth from a full battery at 13:00.
+
+        The dear-day choice (`DearDayChoice`, FULL_SALE) latches at 01:00, when
+        the live plan still starts from the evening's empty battery and finds
+        no sale; the FULL variant reaches 13:00 nearly full, as the preview
+        assumes. 0 when the day sells nothing (or is not a winter workday).
+        """
+        now = self._clock()
+        if not is_winter(day):
+            return 0.0
+        inputs = self._inputs(day, tomorrow=day != now.date())
+        if inputs is None:
+            return 0.0
+        prices, profile, _soc = inputs
+        plan = self._workday(day, self._hours(day, prices, profile, now), _FULL).plan
+        return plan.gain_zl if plan is not None else 0.0
+
     def _preview_tomorrow(self, now: datetime) -> None:
         """Tomorrow's plan for the chart, once its prices are out; never latched."""
         tomorrow = now.date() + timedelta(days=1)

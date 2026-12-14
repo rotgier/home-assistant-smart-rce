@@ -41,7 +41,7 @@ from .events import (
     T3SaleChecked,
 )
 from .morning_charge import MorningChargeFloor
-from .morning_discharge import MorningDischargePlan
+from .morning_discharge import MorningDischargeBranch, MorningDischargePlan
 from .oneshot import OneShotDisengageReason, OneShotOperation, OneShotParams
 from .operation import BatteryOperation
 from .session import SlotSession, UpcomingRun
@@ -1016,7 +1016,12 @@ class BatterySchedule:
             plan = self.morning_discharge_for(day)
             if plan is None or not entry.enabled:
                 return entry.with_enabled(False)
-            return entry.with_plan(plan.start, plan.end, float(plan.target))
+            planned = entry.with_plan(plan.start, plan.end, float(plan.target))
+            if plan.branch is MorningDischargeBranch.DEAR_DAY_SALE:
+                # Full power from the pair's start, as the T3 sale: the hours
+                # settle as a whole and the floor is out of reach anyway.
+                return planned.with_behavior(SlotBehavior.IMMEDIATE)
+            return planned
         if kind.profile.t3_peak:
             t3 = self.t3_peak_for(day)
             if t3 is None or t3.cut or not entry.enabled:

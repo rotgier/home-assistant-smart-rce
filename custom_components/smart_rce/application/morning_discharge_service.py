@@ -33,13 +33,14 @@ from ..domain.charge_start_shift import (
 from ..domain.dear_day_choice import DearDayChoice, DearDayHour, DearDayVariant
 from ..domain.pv_surplus import surplus_window_end
 from ..domain.target_soc import MIN_SOC_PERCENT
-from ..tariff.rates import VAT
+from ..tariff.rates import VAT, Zone
 from ..tariff.table import latest_rates
-from ..tariff.zones import zone_for
+from ..tariff.zones import evening_peak, zone_for
 
 if TYPE_CHECKING:
     from ..domain.battery_schedule import BatteryScheduleEntry, T1SocReserve
     from ..domain.rce import RceDayPrices
+    from ..tariff.rates import ZoneRates
     from .ems import Ems
     from .pv_surplus_service import PvSurplusService
 
@@ -52,10 +53,13 @@ class MorningDischargeService:
         ems: Ems,
         pv_surplus: PvSurplusService,
         clock: Callable[[], datetime],
+        t3_gain_from_full: Callable[[date], float] | None = None,
     ) -> None:
         self._ems = ems
         self._pv_surplus = pv_surplus
         self._clock = clock
+        # `T3PeakService.workday_gain_from_full`; None: the live plan's gain.
+        self._t3_gain_from_full = t3_gain_from_full
 
     @callback
     def refresh(self) -> None:
@@ -313,6 +317,8 @@ class MorningDischargeService:
             sale_hours=plan.hours if plan is not None else (),
             sale_target=plan.target if plan is not None else None,
             t3_gain_zl=self._t3_gain(day),
+            top_up_kwh_per_h=self._ems.pace_charge_kwh_per_h,
+            t2_shortfall_value=self._t2_value(day, prices, rates, now),
         )
         if now < datetime.combine(day, night.start, tzinfo=now.tzinfo):
             return choice
@@ -324,10 +330,22 @@ class MorningDischargeService:
 
     def _t3_gain(self, day: date) -> float:
         """Return what `day`'s workday T3 sale is worth — given up by a FULL_SALE morning."""
+        if self._t3_gain_from_full is not None:
+            return self._t3_gain_from_full(day)
         sale = self._ems.battery_schedule_service.t3_peak_for(day)
         if sale is None or sale.day_off or sale.cut:
             return 0.0
         return sale.gain_zl
+
+    @staticmethod
+    def _t2_value(
+        day: date, prices: RceDayPrices, rates: ZoneRates, now: datetime
+    ) -> float:
+        """Zl per kWh the battery is short at T2: the dearer of the sale and the purchase."""
+        t2 = evening_peak(day)
+        buy = (rates.energy[Zone.T2] + rates.distribution[Zone.T2]) * VAT
+        dearest = prices.max_gross_in(t2) / 1000
+        return max(buy, dearest)
 
     def _prices_for(self, day: date) -> RceDayPrices | None:
         rce = self._ems.rce_prices.rce_prices
