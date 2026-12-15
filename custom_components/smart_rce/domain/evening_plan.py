@@ -91,7 +91,7 @@ class EveningPlan:
         SlotKind.DISCHARGE_EVENING_MID,
         SlotKind.DISCHARGE_EVENING_LATE,
     )
-    # The all-out pair takes one two-hour window, like a day off's pair.
+    # The all-out sale (one hour or a pair) takes one window, like a day off's pair.
     _ALL_OUT_SLOT: Final[SlotKind] = SlotKind.DISCHARGE_EVENING_EARLY
 
     def __init__(
@@ -106,7 +106,7 @@ class EveningPlan:
         overruled_by_morning: bool = False,
         export_threshold: float = EXPORT_THRESHOLD,
         all_out: EveningAllOutChoice | None = None,
-        latched_all_out: int | None = None,
+        latched_all_out: tuple[int, ...] = (),
     ) -> None:
         self._day = day
         self._prices = prices
@@ -167,7 +167,7 @@ class EveningPlan:
         tomorrow: RceDayPrices | None = None,
         export_threshold: float = EXPORT_THRESHOLD,
         all_out_inputs: EveningAllOutInputs | None = None,
-        latched_all_out: int | None = None,
+        latched_all_out: tuple[int, ...] = (),
     ) -> EveningPlan:
         """Build the plan for `day`. `tomorrow` absent = morning filter off.
 
@@ -189,7 +189,7 @@ class EveningPlan:
         unfiltered, _ = cls._windows_for(day, prices, is_workday, 0.0, export_threshold)
         overruled = len(windows) < len(unfiltered)
         all_out = None
-        if is_workday and latched_all_out is not None:
+        if is_workday and latched_all_out:
             windows = (EveningWindow.all_out(latched_all_out),)
             slots = (cls._ALL_OUT_SLOT,)
         elif is_workday and all_out_inputs is not None:
@@ -201,8 +201,8 @@ class EveningPlan:
                 max_morning_price,
                 export_threshold,
             )
-            if all_out.pair_start is not None:
-                windows = (EveningWindow.all_out(all_out.pair_start),)
+            if all_out.sale_hours:
+                windows = (EveningWindow.all_out(all_out.sale_hours),)
                 slots = (cls._ALL_OUT_SLOT,)
         return cls(
             day,
@@ -214,7 +214,7 @@ class EveningPlan:
             overruled_by_morning=overruled,
             export_threshold=export_threshold,
             all_out=all_out,
-            latched_all_out=latched_all_out if is_workday else None,
+            latched_all_out=latched_all_out if is_workday else (),
         )
 
     @classmethod
@@ -244,7 +244,8 @@ class EveningPlan:
             soc=inputs.soc,
             t2_hours=peak,
             rungs=[(w.hours[0], w.target_soc) for w in ladder],
-            pair_starts=[h for h in peak if h in clears and h + 1 in clears],
+            sale_windows=[(h,) for h in peak if h in clears]
+            + [(h, h + 1) for h in peak if h in clears and h + 1 in clears],
             residual_value=inputs.residual_value,
         )
 
@@ -265,9 +266,8 @@ class EveningPlan:
     @property
     def all_out_start(self) -> int | None:
         """First hour of the all-out pair when the plan goes all out, else None."""
-        if self._all_out is not None:
-            return self._all_out.pair_start
-        return self._latched_all_out
+        hours = self._all_out.sale_hours if self._all_out else self._latched_all_out
+        return hours[0] if hours else None
 
     @property
     def is_empty(self) -> bool:
@@ -452,10 +452,10 @@ class EveningWindow:
         )
 
     @classmethod
-    def all_out(cls, start: int) -> EveningWindow:
-        """Build the workday all-out pair from `start`: full power down to the floor."""
+    def all_out(cls, hours: tuple[int, ...]) -> EveningWindow:
+        """Build the workday all-out window over `hours`: full power down to the floor."""
         return cls(
-            hours=(start, start + 1),
+            hours=hours,
             target_soc=cls.FULL_TARGET_SOC,
             behavior=SlotBehavior.IMMEDIATE,
         )

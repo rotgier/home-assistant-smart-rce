@@ -54,14 +54,14 @@ def _hours(net: tuple[float, ...], house: float = 1.8) -> tuple[EveningHour, ...
     )
 
 
-def _decide(net=DEC_14, *, soc=100.0, pairs=(16, 17, 18, 19), house=1.8):
+def _decide(net=DEC_14, *, soc=100.0, pairs=(16, 17, 18, 19), singles=(), house=1.8):
     return EveningAllOutChoice.decide(
         DAY,
         _hours(net, house),
         soc=soc,
         t2_hours=T2,
         rungs=LADDER,
-        pair_starts=list(pairs),
+        sale_windows=[(h,) for h in singles] + [(h, h + 1) for h in pairs],
         residual_value=RESIDUAL,
     )
 
@@ -70,7 +70,7 @@ class TestChoice:
     def test_dear_evening_goes_all_out_in_the_dearest_pair(self):
         choice = _decide()
         assert choice.chosen
-        assert choice.pair_start == 16
+        assert choice.sale_hours == (16, 17)
         # The backtest on 14.12 prices: about +11 zl over the ladder.
         assert choice.gain_zl == pytest.approx(11.3, abs=1.0)
 
@@ -81,13 +81,13 @@ class TestChoice:
             net[h] = 1100
         choice = _decide(tuple(net))
         assert not choice.chosen
-        assert choice.pair_start is None
+        assert choice.sale_hours == ()
 
     def test_a_later_peak_moves_the_pair(self):
         net = list(DEC_14)
         net[16], net[17], net[18], net[19], net[20] = 1500, 1500, 1600, 3500, 3400
         choice = _decide(tuple(net))
-        assert choice.pair_start == 19
+        assert choice.sale_hours == (19, 20)
         # Held until 19:00: nothing given before the pair, then all of it.
         assert choice.all_out is not None
         assert choice.all_out.left_kwh == 0
@@ -97,6 +97,14 @@ class TestChoice:
         assert half.gain_zl is not None
         assert full.gain_zl is not None
         assert half.gain_zl < full.gain_zl
+
+    def test_one_dear_hour_beats_the_pair(self):
+        # 17:00 alone pays: one hour at full power, the house eats the rest.
+        net = list(DEC_14)
+        net[16], net[17], net[18], net[19], net[20] = 900, 4500, 900, 900, 900
+        choice = _decide(tuple(net), singles=(16, 17, 18, 19, 20))
+        assert choice.chosen
+        assert choice.sale_hours == (17,)
 
     def test_no_allowed_pair_keeps_the_ladder(self):
         choice = _decide(pairs=())
@@ -278,7 +286,7 @@ async def test_adopting_an_all_out_plan_marks_the_pair_and_a_ladder_clears_it():
 class TestLatchedEvening:
     def test_a_latched_pair_stays_whatever_the_battery_now_says(self):
         plan = EveningPlan.for_day(
-            DAY, _prices(DEC_14), is_workday=True, latched_all_out=16
+            DAY, _prices(DEC_14), is_workday=True, latched_all_out=(16, 17)
         )
         assert plan.all_out_start == 16
         (window,) = plan.windows
@@ -291,7 +299,7 @@ class TestLatchedEvening:
             _prices(DEC_14),
             is_workday=True,
             all_out_inputs=_inputs(soc=20.0),
-            latched_all_out=16,
+            latched_all_out=(16, 17),
         )
         assert plan.all_out_start == 16
 

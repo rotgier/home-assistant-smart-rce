@@ -371,7 +371,7 @@ class Ems:
 
     def _evening_all_out_for(
         self, prices: RceDayPrices, *, is_workday: bool, for_tomorrow: bool
-    ) -> tuple[EveningAllOutInputs | None, int | None]:
+    ) -> tuple[EveningAllOutInputs | None, tuple[int, ...]]:
         """Return the all-out valuation inputs, or the pair latched once T2 began.
 
         Winter workdays only: the summer T2 (19-22) has the sun's charge in
@@ -379,17 +379,17 @@ class Ems:
         T2 the evening is not valued again (`EveningPlan.for_day`).
         """
         if not is_workday or not is_winter(prices.day):
-            return None, None
+            return None, ()
         now = self.last_input_state.now if self.last_input_state is not None else None
         if (
             not for_tomorrow
             and now is not None
             and now.hour >= evening_peak(prices.day).start
         ):
-            return None, self.battery_schedule_service.evening_all_out_start(now)
+            return None, self.battery_schedule_service.evening_all_out_hours(now)
         if self._evening_all_out_inputs is None:
-            return None, None
-        return self._evening_all_out_inputs(prices, tomorrow=for_tomorrow), None
+            return None, ()
+        return self._evening_all_out_inputs(prices, tomorrow=for_tomorrow), ()
 
     def _morning_may_sell(self, tomorrow: RceDayPrices) -> bool | None:
         """Tell whether tomorrow morning may sell, so it may veto tonight.

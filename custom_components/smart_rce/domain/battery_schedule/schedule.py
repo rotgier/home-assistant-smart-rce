@@ -371,6 +371,14 @@ class BatterySchedule:
             return None
         return start
 
+    def evening_all_out_hours_on(self, day: date) -> tuple[int, ...]:
+        """Return the hours of `day`'s all-out sale while its slot holds it, else ()."""
+        start = self.evening_all_out_start_on(day)
+        if start is None:
+            return ()
+        entry = self._effective_entry(SlotKind.DISCHARGE_EVENING_EARLY, day)
+        return tuple(range(start, entry.end.hour))
+
     def evening_is_hand_set_on(self, day: date) -> bool:
         """Tell whether the user edited an evening slot by hand on `day`."""
         return self._evening_hand_set_day == day

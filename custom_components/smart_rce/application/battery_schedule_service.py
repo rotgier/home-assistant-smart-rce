@@ -465,6 +465,10 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         """First hour of tonight's all-out pair, None when the evening is no all-out."""
         return self._repo.schedule.evening_all_out_start_on(now.date())
 
+    def evening_all_out_hours(self, now: datetime) -> tuple[int, ...]:
+        """Hours of tonight's all-out sale, () when the evening is no all-out."""
+        return self._repo.schedule.evening_all_out_hours_on(now.date())
+
     def sale_planned_ahead(self, now: datetime) -> bool:
         """Tell whether a sale is planned that the battery should be held for.
 

@@ -4,8 +4,9 @@ The workday ladder (`EveningPlan`) holds a reserve for every T2 hour still
 ahead: the battery mostly feeds the house and little reaches the grid. When
 the evening pays far above the T2 purchase price (December 2026: RCE
 2300-3200 net against 1.50 zl gross for T2), the battery is worth more sold
-in the two dearest adjacent T2 hours, with the house buying the rest of T2
-from the grid (user's decision 14.12.2026, ADR-028 pt 4a; he did it by hand
+in the dearest T2 hour or the two dearest adjacent ones (user, 15.12.2026:
+one hour weighed against two), with the house buying the rest of T2 from
+the grid (user's decision 14.12.2026, ADR-028 pt 4a; he did it by hand
 on 04.12, 07.12 and 14.12).
 
 Two variants, valued hour by hour over T2 from the battery level at its start:
@@ -13,9 +14,9 @@ Two variants, valued hour by hour over T2 from the battery level at its start:
 - `LADDER` — the planned rungs: in a rung hour the battery stands on the
   rung's target when the hour closes and feeds the house meanwhile; any other
   T2 hour it only feeds the house (DoD 90);
-- `ALL_OUT` — the battery stands still until the pair (the house buys at T2),
-  sells at full power through the pair down to the floor, and feeds the house
-  with whatever is left after it.
+- `ALL_OUT` — the battery stands still until its hours (the house buys at
+  T2), sells at full power through them (one hour: ~5 kWh, two: down to the
+  floor), and feeds the house with whatever is left after them.
 
 Per hour the grid balance is worth RCE gross when exported (the deposit) and
 the zone's purchase price when bought (energy from the deposit, distribution
@@ -65,20 +66,20 @@ class EveningAllOutChoice:
         soc: float,
         t2_hours: range,
         rungs: Sequence[tuple[int, float]],
-        pair_starts: Sequence[int],
+        sale_windows: Sequence[tuple[int, ...]],
         residual_value: float,
     ) -> EveningAllOutChoice:
-        """Value the ladder and every allowed pair from `soc` at the start of T2.
+        """Value the ladder and every allowed sale window from `soc` at the start of T2.
 
         `hours` is indexed by the hour of the day. `rungs` — the ladder's
-        (hour, target SoC). `pair_starts` — first hours of the pairs allowed to
-        sell (both hours inside T2 and clearing the planner's price bars).
+        (hour, target SoC). `sale_windows` — single hours and adjacent pairs
+        allowed to sell (inside T2, clearing the planner's price bars).
         `residual_value` — zl per kWh stored when T2 ends (a T3 night purchase).
         """
         evening = _Evening(hours, t2_hours, residual_value)
         ladder = evening.ladder(soc, dict(rungs))
-        pairs = [evening.all_out(soc, start) for start in pair_starts]
-        best = max(pairs, key=lambda v: v.value_zl, default=None)
+        sales = [evening.all_out(soc, window) for window in sale_windows]
+        best = max(sales, key=lambda v: v.value_zl, default=None)
         chosen = best is not None and best.value_zl - ladder.value_zl >= cls.MIN_GAIN_ZL
         return cls(day=day, soc=soc, ladder=ladder, all_out=best, chosen=chosen)
 
@@ -90,11 +91,11 @@ class EveningAllOutChoice:
         return round(self.all_out.value_zl - self.ladder.value_zl, 2)
 
     @property
-    def pair_start(self) -> int | None:
-        """First hour of the pair to sell in when chosen, else None."""
+    def sale_hours(self) -> tuple[int, ...]:
+        """The hours to sell in when chosen, else ()."""
         if not self.chosen or self.all_out is None:
-            return None
-        return self.all_out.pair_start
+            return ()
+        return self.all_out.sale_hours
 
     def describe(self) -> str:
         """One line (Polish, Telegram and the dashboard read it)."""
@@ -105,11 +106,10 @@ class EveningAllOutChoice:
                 f"SOC o starcie T2 {self.soc:.0f}%)"
             )
         best = self.all_out
-        start = best.pair_start
-        assert start is not None  # every pair variant names its pair
+        start, end = best.sale_hours[0], best.sale_hours[-1] + 1
         verdict = "TAK" if self.chosen else "nie"
         return (
-            f"wieczór na maksa {start:02d}–{start + 2:02d}: {verdict} — "
+            f"wieczór na maksa {start:02d}–{end:02d}: {verdict} — "
             f"na maksa {best.value_zl:+.2f} zł (depozyt {best.deposit_zl:+.2f}, "
             f"gotówka {best.cash_zl:+.2f}), drabinka {ladder.value_zl:+.2f} zł "
             f"(depozyt {ladder.deposit_zl:+.2f}, gotówka {ladder.cash_zl:+.2f}); "
@@ -122,7 +122,7 @@ class EveningAllOutChoice:
             "day": self.day.isoformat(),
             "soc": round(self.soc, 1),
             "chosen": self.chosen,
-            "pair_start": self.pair_start,
+            "sale_hours": list(self.sale_hours),
             "gain_zl": self.gain_zl,
             "min_gain_zl": self.MIN_GAIN_ZL,
             "ladder": self.ladder.to_dict(),
@@ -161,25 +161,25 @@ class _Evening:
             to_target = level - self._level(rungs[h])
             return max(to_target, house / EveningAllOutChoice.ROUND_TRIP)
 
-        return self._run(soc, out, None)
+        return self._run(soc, out, ())
 
-    def all_out(self, soc: float, start: int) -> EveningVariantValue:
-        pair = (start, start + 1)
+    def all_out(self, soc: float, window: tuple[int, ...]) -> EveningVariantValue:
+        start = window[0]
 
         def out(h: int, level: float, house: float) -> float:
             if h < start:
-                return 0.0  # held for the pair: the house buys at T2
-            if h in pair:
+                return 0.0  # held for the sale: the house buys at T2
+            if h in window:
                 return level
             return house / EveningAllOutChoice.ROUND_TRIP
 
-        return self._run(soc, out, start)
+        return self._run(soc, out, window)
 
     def _run(
         self,
         soc: float,
         out: Callable[[int, float, float], float],
-        pair_start: int | None,
+        sale_hours: tuple[int, ...],
     ) -> EveningVariantValue:
         rt = EveningAllOutChoice.ROUND_TRIP
         level = self._level(soc)
@@ -199,7 +199,7 @@ class _Evening:
         wear = given * EveningAllOutChoice.CYCLE_COST_PER_KWH
         residual = level * rt * self._residual_value
         return EveningVariantValue(
-            pair_start=pair_start,
+            sale_hours=sale_hours,
             value_zl=round(deposit + cash - wear + residual, 2),
             deposit_zl=round(deposit, 2),
             cash_zl=round(cash, 2),
@@ -216,7 +216,7 @@ class _Evening:
 class EveningVariantValue:
     """One variant's T2: value against the grid, deposit / cash, energy given."""
 
-    pair_start: int | None
+    sale_hours: tuple[int, ...]
     value_zl: float
     deposit_zl: float
     cash_zl: float
@@ -225,7 +225,7 @@ class EveningVariantValue:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "pair_start": self.pair_start,
+            "sale_hours": list(self.sale_hours),
             "value_zl": self.value_zl,
             "deposit_zl": self.deposit_zl,
             "cash_zl": self.cash_zl,
