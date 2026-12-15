@@ -98,13 +98,24 @@ class TestChoice:
         assert full.gain_zl is not None
         assert half.gain_zl < full.gain_zl
 
-    def test_one_dear_hour_beats_the_pair(self):
-        # 17:00 alone pays: one hour at full power, the house eats the rest.
+    def test_the_bars_are_two_zl_for_one_hour_and_three_for_the_pair(self):
+        assert EveningAllOutChoice.MIN_GAIN_ZL == {1: 2.0, 2: 3.0}
+
+    def test_when_both_clear_the_pair_wins(self):
         net = list(DEC_14)
         net[16], net[17], net[18], net[19], net[20] = 900, 4500, 900, 900, 900
-        choice = _decide(tuple(net), singles=(16, 17, 18, 19, 20))
+        choice = _decide(tuple(net), pairs=(17,), singles=(17,))
+        assert choice.chosen
+        assert choice.sale_hours == (17, 18)
+
+    def test_one_hour_goes_alone_when_the_pair_misses_its_bar(self):
+        # The only pair drags in a cheap 16:00; 17:00 alone clears 2 zl.
+        net = list(DEC_14)
+        net[16], net[17], net[18], net[19], net[20] = 100, 1800, 900, 900, 900
+        choice = _decide(tuple(net), pairs=(16,), singles=(17,))
         assert choice.chosen
         assert choice.sale_hours == (17,)
+        assert choice.min_gain_zl == 2.0
 
     def test_no_allowed_pair_keeps_the_ladder(self):
         choice = _decide(pairs=())

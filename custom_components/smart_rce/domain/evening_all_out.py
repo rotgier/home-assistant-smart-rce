@@ -22,7 +22,9 @@ Per hour the grid balance is worth RCE gross when exported (the deposit) and
 the zone's purchase price when bought (energy from the deposit, distribution
 in cash), like `DearDayChoice`. The battery's wear (`CYCLE_COST_PER_KWH` per
 kWh it gives) is charged in both. Energy still stored when T2 ends saves a
-night purchase at T3. `ALL_OUT` wins only `MIN_GAIN_ZL` better.
+night purchase at T3. A pair goes all out when it beats the ladder by
+`MIN_GAIN_ZL[2]` (3 zl), one hour by `MIN_GAIN_ZL[1]` (2 zl); when both
+clear their bars the pair wins (user's decision 15.12.2026).
 
 Pure and outside `battery_schedule`: imports nothing from it (`live_reload`).
 """
@@ -44,7 +46,8 @@ class EveningAllOutChoice:
     """Both variants of one evening, valued, and whether to go all out."""
 
     # User's decision 14.12.2026.
-    MIN_GAIN_ZL: ClassVar[float] = 3.0
+    # By the hours sold — user's decision 15.12.2026.
+    MIN_GAIN_ZL: ClassVar[dict[int, float]] = {1: 2.0, 2: 3.0}
     CYCLE_COST_PER_KWH: ClassVar[float] = 0.25
     FLOOR_SOC: ClassVar[float] = 10.0
     # Battery power either way (`dear_day_choice.MAX_KWH_PER_H`).
@@ -79,9 +82,26 @@ class EveningAllOutChoice:
         evening = _Evening(hours, t2_hours, residual_value)
         ladder = evening.ladder(soc, dict(rungs))
         sales = [evening.all_out(soc, window) for window in sale_windows]
-        best = max(sales, key=lambda v: v.value_zl, default=None)
-        chosen = best is not None and best.value_zl - ladder.value_zl >= cls.MIN_GAIN_ZL
-        return cls(day=day, soc=soc, ladder=ladder, all_out=best, chosen=chosen)
+        by_length = {
+            length: max(
+                (v for v in sales if len(v.sale_hours) == length),
+                key=lambda v: v.value_zl,
+                default=None,
+            )
+            for length in (2, 1)
+        }
+        for length, best in by_length.items():
+            if (
+                best is not None
+                and best.value_zl - ladder.value_zl >= cls.MIN_GAIN_ZL[length]
+            ):
+                return cls(day=day, soc=soc, ladder=ladder, all_out=best, chosen=True)
+        shown = max(
+            (v for v in by_length.values() if v is not None),
+            key=lambda v: v.value_zl - cls.MIN_GAIN_ZL[len(v.sale_hours)],
+            default=None,
+        )
+        return cls(day=day, soc=soc, ladder=ladder, all_out=shown, chosen=False)
 
     @property
     def gain_zl(self) -> float | None:
@@ -89,6 +109,13 @@ class EveningAllOutChoice:
         if self.all_out is None:
             return None
         return round(self.all_out.value_zl - self.ladder.value_zl, 2)
+
+    @property
+    def min_gain_zl(self) -> float | None:
+        """The bar the shown sale faces (by its hours); None without one."""
+        if self.all_out is None:
+            return None
+        return self.MIN_GAIN_ZL[len(self.all_out.sale_hours)]
 
     @property
     def sale_hours(self) -> tuple[int, ...]:
@@ -113,7 +140,7 @@ class EveningAllOutChoice:
             f"na maksa {best.value_zl:+.2f} zł (depozyt {best.deposit_zl:+.2f}, "
             f"gotówka {best.cash_zl:+.2f}), drabinka {ladder.value_zl:+.2f} zł "
             f"(depozyt {ladder.deposit_zl:+.2f}, gotówka {ladder.cash_zl:+.2f}); "
-            f"różnica {self.gain_zl:+.2f}, próg {self.MIN_GAIN_ZL:.2f}, "
+            f"różnica {self.gain_zl:+.2f}, próg {self.min_gain_zl:.2f}, "
             f"SOC o starcie T2 {self.soc:.0f}%"
         )
 
@@ -124,7 +151,7 @@ class EveningAllOutChoice:
             "chosen": self.chosen,
             "sale_hours": list(self.sale_hours),
             "gain_zl": self.gain_zl,
-            "min_gain_zl": self.MIN_GAIN_ZL,
+            "min_gain_zl": self.min_gain_zl,
             "ladder": self.ladder.to_dict(),
             "all_out": self.all_out.to_dict() if self.all_out is not None else None,
         }
