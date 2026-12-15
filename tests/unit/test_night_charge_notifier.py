@@ -65,7 +65,7 @@ def test_a_dear_day_shows_the_full_battery_choice():
         target=100,
         dear_day=True,
     )
-    choice = MagicMock(chosen=DearDayVariant.FULL)
+    choice = MagicMock(chosen=DearDayVariant.FULL, full_sale=None)
     choice.full.value_zl = 19.9
     choice.normal.value_zl = 19.49
     text = render(_report(target=100, floor=floor, dear_choice=choice, cheap=()))

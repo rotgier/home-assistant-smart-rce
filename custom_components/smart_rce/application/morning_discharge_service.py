@@ -53,13 +53,13 @@ class MorningDischargeService:
         ems: Ems,
         pv_surplus: PvSurplusService,
         clock: Callable[[], datetime],
-        t3_gain_from_full: Callable[[date], float] | None = None,
+        t3_gain_at: Callable[[date, float], float] | None = None,
     ) -> None:
         self._ems = ems
         self._pv_surplus = pv_surplus
         self._clock = clock
-        # `T3PeakService.workday_gain_from_full`; None: the live plan's gain.
-        self._t3_gain_from_full = t3_gain_from_full
+        # `T3PeakService.workday_gain_at`; None: FULL gets the live plan's gain.
+        self._t3_gain_at = t3_gain_at
 
     @callback
     def refresh(self) -> None:
@@ -136,7 +136,7 @@ class MorningDischargeService:
         tomorrow: bool,
     ) -> tuple[MorningDischargePlan | None, str | None]:
         """Return the FULL_SALE morning: the pair's hour running now or still to come."""
-        pair = choice.sale_pair
+        pair = choice.sale_hours
         hour = next((h for h in pair if tomorrow or h >= now.hour), None)
         if hour is None:
             return (
@@ -317,6 +317,7 @@ class MorningDischargeService:
             sale_hours=plan.hours if plan is not None else (),
             sale_target=plan.target if plan is not None else None,
             t3_gain_zl=self._t3_gain(day),
+            t3_gain_at=self._t3_gain_from(day),
             top_up_kwh_per_h=self._ems.pace_charge_kwh_per_h,
             t2_shortfall_value=self._t2_value(day, prices, rates, now),
         )
@@ -330,12 +331,17 @@ class MorningDischargeService:
 
     def _t3_gain(self, day: date) -> float:
         """Return what `day`'s workday T3 sale is worth — given up by a FULL_SALE morning."""
-        if self._t3_gain_from_full is not None:
-            return self._t3_gain_from_full(day)
         sale = self._ems.battery_schedule_service.t3_peak_for(day)
         if sale is None or sale.day_off or sale.cut:
             return 0.0
         return sale.gain_zl
+
+    def _t3_gain_from(self, day: date) -> Callable[[float], float] | None:
+        """`day`'s T3 gain by the SoC at 13:00, for the variants; None: not wired."""
+        gain_at = self._t3_gain_at
+        if gain_at is None:
+            return None
+        return lambda soc: gain_at(day, soc)
 
     @staticmethod
     def _t2_value(

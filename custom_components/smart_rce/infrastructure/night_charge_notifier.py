@@ -17,11 +17,7 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from ..domain.battery_schedule import MorningDischargeBranch
-from ..domain.dear_day_choice import (
-    FULL_SALE_MIN_ADVANTAGE_ZL,
-    MIN_ADVANTAGE_ZL,
-    DearDayVariant,
-)
+from ..domain.dear_day_choice import MIN_ADVANTAGE_ZL, DearDayChoice, DearDayVariant
 from .battery_schedule_notifier import NOTIFY_TEXT_SCRIPT
 
 if TYPE_CHECKING:
@@ -91,16 +87,17 @@ def _why(report: NightChargeReport) -> list[str]:
         if choice is None:
             lines.append("Wybór pełna bateria / zwykły dzień jeszcze niepoliczony.")
         elif choice.chosen is DearDayVariant.FULL_SALE and choice.full_sale is not None:
-            first = choice.sale_pair[0]
+            first, last = choice.sale_hours[0], choice.sale_hours[-1] + 1
+            sale = choice.full_sale
             lines.append(
-                f"Pełna bateria i sprzedaż {first:02d}–{first + 2:02d} na maksa "
-                f"{_zl(choice.full_sale.value_zl)} (depozyt "
-                f"{_zl(choice.full_sale.deposit_zl)}, gotówka "
-                f"{_zl(choice.full_sale.cash_zl)}, zużycie baterii "
-                f"{_zl(choice.full_sale.wear_zl)}) wobec pełnej baterii z T3 "
-                f"{_zl(choice.full.value_zl + choice.t3_gain_zl)} (próg "
-                f"{_zl_plain(FULL_SALE_MIN_ADVANTAGE_ZL)}): noc do 100%, rano "
-                "sprzedaż do 10%, T1 z sieci, doładowanie w T3."
+                f"Pełna bateria i sprzedaż {first:02d}–{last:02d} na maksa: "
+                f"{_zl(choice.full_sale_advantage_zl or 0.0)} wobec pełnej baterii "
+                f"(próg {_zl_plain(choice.full_sale_min_advantage_zl or 0.0)}; "
+                f"depozyt {_zl(sale.deposit_zl)}, gotówka {_zl(sale.cash_zl)}, "
+                f"zużycie baterii {_zl(sale.wear_zl)}, T3 po sprzedaży "
+                f"{_zl(choice.sale_t3_gain_zl)} zamiast {_zl(choice.t3_gain_zl)}). "
+                "Noc do 100%, rano sprzedaż na maksa, potem T1 z baterii i z sieci, "
+                "doładowanie w T3."
             )
         elif choice.chosen is DearDayVariant.FULL:
             lines.append(
@@ -108,6 +105,7 @@ def _why(report: NightChargeReport) -> list[str]:
                 f"{_zl(choice.normal.value_zl)} (zwykły musiałby być lepszy o "
                 f"{_zl_plain(MIN_ADVANTAGE_ZL)}): bateria pokrywa T1, rano bez sprzedaży."
             )
+            lines.extend(_full_sale_rejected(choice))
         else:
             lines.append(
                 f"Zwykły dzień {_zl(choice.normal.value_zl)} wobec pełnej baterii "
@@ -131,6 +129,22 @@ def _why(report: NightChargeReport) -> list[str]:
             "Noc tylko do rezerwy T1, resztę miejsca zostawia słońcu "
             f"(eksport w tych godzinach płaci poniżej {bar})."
         ),
+    ]
+
+
+def _full_sale_rejected(choice: DearDayChoice) -> list[str]:
+    """Why the morning sale lost (user, 15.12.2026: the 04:01 report did not say)."""
+    sale = choice.full_sale
+    advantage = choice.full_sale_advantage_zl
+    if sale is None or not sale.sale_hours or advantage is None:
+        return []
+    first, last = sale.sale_hours[0], sale.sale_hours[-1] + 1
+    return [
+        (
+            f"Sprzedaż rano {first:02d}–{last:02d} na maksa: {_zl(advantage)} "
+            f"wobec pełnej baterii z T3 ({_zl(choice.t3_gain_zl)}), "
+            f"próg {_zl_plain(choice.full_sale_min_advantage_zl or 0.0)} — bez sprzedaży."
+        )
     ]
 
 

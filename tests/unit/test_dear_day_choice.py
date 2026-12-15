@@ -82,24 +82,57 @@ class TestFullSale:
         # 09.11.2026: 07:00 2333, 08:00 2355 gross — the pair 07-09.
         choice = _choice(22.0, t3_gain=0.0)
         assert choice.chosen is DearDayVariant.FULL_SALE
-        assert choice.sale_pair == (7, 8)
+        assert choice.sale_hours in {(7,), (7, 8)}
         assert choice.full_sale is not None
         assert choice.full_sale.night_target == 100
         assert choice.full_sale.wear_zl < 0
         assert choice.full_sale_advantage_zl is not None
-        assert choice.full_sale_advantage_zl >= 5.0
+        assert choice.full_sale_min_advantage_zl is not None
+        assert choice.full_sale_advantage_zl >= choice.full_sale_min_advantage_zl
 
     def test_the_t3_sale_given_up_counts_against_it(self):
         bare = _choice(22.0, t3_gain=0.0)
         assert bare.full_sale_advantage_zl is not None
         with_t3 = _choice(22.0, t3_gain=bare.full_sale_advantage_zl)
         assert with_t3.chosen is not DearDayVariant.FULL_SALE
-        assert with_t3.sale_pair == ()
+        assert with_t3.sale_hours == ()
 
-    def test_the_describe_line_names_the_pair_and_the_cash(self):
+    def test_the_describe_line_names_the_hours_and_the_cash(self):
         text = _choice(22.0, t3_gain=0.0).describe()
-        assert "sprzedaż 07–09" in text
+        assert "sprzedaż 07–" in text
         assert "gotówka" in text
+
+    def test_one_hour_and_the_pair_face_their_own_bars(self):
+        from custom_components.smart_rce.domain.dear_day_choice import (  # noqa: PLC0415
+            FULL_SALE_MIN_ADVANTAGE_ZL,
+        )
+
+        assert FULL_SALE_MIN_ADVANTAGE_ZL == {1: 2.4, 2: 5.0}
+
+    def test_each_variant_keeps_the_t3_sale_its_1300_level_allows(self):
+        # A one-hour sale leaves charge for T3; the empty pair none.
+        seen: list[float] = []
+
+        def gain(soc: float) -> float:
+            seen.append(soc)
+            return 0.1 * max(0.0, soc - 30)
+
+        choice = DearDayChoice.decide(
+            DAY,
+            _hours(),
+            soc=22.0,
+            night_start_hour=4,
+            night_end_hour=7,
+            reserve=37,
+            s0_hour=10,
+            t2_hour=16,
+            t3_gain_at=gain,
+        )
+        assert len(seen) == 3  # FULL, one hour, the pair
+        assert choice.full.soc_at_t3 > 30
+        assert choice.t3_gain_zl == pytest.approx(
+            0.1 * (choice.full.soc_at_t3 - 30), abs=0.01
+        )
 
 
 class TestDecide:

@@ -257,7 +257,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartRceConfigEntry) -> 
     # Afternoon T3 sale (DISCHARGE_T3_PEAK), same tick; latched at 13:00.
     t3_peak = T3PeakService(ems, pv_surplus, dt_util.now)
     morning_discharge = MorningDischargeService(
-        ems, pv_surplus, dt_util.now, t3_peak.workday_gain_from_full
+        ems, pv_surplus, dt_util.now, t3_peak.workday_gain_at
     )
     # Weak-sun floor of the night charge (CHARGE_MORNING_AUTO), same tick.
     morning_charge = MorningChargeService(ems, pv_surplus, dt_util.now)
