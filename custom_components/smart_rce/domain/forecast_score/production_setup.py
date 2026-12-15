@@ -126,7 +126,7 @@ class ProductionSetup:
     # A dear day (no hour 07-T2 below the export bar) charges to 100 at night
     # and sells nothing in the morning (f9245b3): its reserve does not steer.
     dear_day_mode: bool = False
-    # From 4667859 a dear day only does so when `DearDayChoice` chose FULL;
+    # From 4667859 a dear day only does so when `HighRceDayChoice` chose FULL;
     # NORMAL runs it as any day (night to the reserve, the morning sale).
     dear_day_choice: bool = False
 
@@ -273,7 +273,7 @@ SETUPS: Final[tuple[ProductionSetup, ...]] = (
         dear_day_mode=True,
     ),
     # 4667859 (08.11 restart, `forecast-improvements-6`): a dear day picks FULL
-    # or NORMAL (`DearDayChoice`, latched at 04:00); the scoreboard reads the
+    # or NORMAL (`HighRceDayChoice`, latched at 04:00); the scoreboard reads the
     # choice from the plan sensor's `dear_day` attribute (`dear_day_choice`).
     ProductionSetup(
         datetime(2026, 11, 8, 23, 25, tzinfo=_WARSAW),

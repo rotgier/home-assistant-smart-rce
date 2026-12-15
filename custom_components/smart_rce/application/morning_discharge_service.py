@@ -10,7 +10,7 @@ tomorrow's T1 reserve, from 14:00): the evening preview shows it, and the hold
 rule (DodPolicy) keeps the battery for a morning sale (user, 17.10.2026). The rule itself lives in the domain (`MorningDischargePlan.decide`,
 `lowest_soc_the_sun_fills`).
 
-A dear workday runs the plan only when `DearDayChoice` finds the normal day
+A high-RCE workday runs the plan only when `HighRceDayChoice` finds the normal day
 worth `MIN_ADVANTAGE_ZL` more than keeping the night's full battery (user,
 08.11.2026); the choice also tells the night charge to stop at the reserve
 (`BatterySchedule.night_floor_for`).
@@ -30,7 +30,11 @@ from ..domain.charge_start_shift import (
     lowest_soc_the_sun_fills,
     to_minutes,
 )
-from ..domain.dear_day_choice import DearDayChoice, DearDayHour, DearDayVariant
+from ..domain.high_rce_day_choice import (
+    HighRceDayChoice,
+    HighRceDayHour,
+    HighRceDayVariant,
+)
 from ..domain.pv_surplus import surplus_window_end
 from ..domain.target_soc import MIN_SOC_PERCENT
 from ..tariff.rates import VAT, Zone
@@ -108,14 +112,16 @@ class MorningDischargeService:
             now, day, entry, prices, s0, reserve, day_off=day_off, tomorrow=tomorrow
         )
         floor = schedule.morning_charge_floor_for(day)
-        if floor is None or not floor.dear_day or floor.target is None:
-            schedule.set_dear_day_choice(day, None)
+        if floor is None or not floor.high_rce_day or floor.target is None:
+            schedule.set_high_rce_day_choice(day, None)
             return plan, why_none
-        choice = self._dear_day_choice(now, day, plan, prices, s0, reserve, tomorrow)
-        schedule.set_dear_day_choice(day, choice)
-        if choice is not None and choice.chosen is DearDayVariant.NORMAL:
+        choice = self._high_rce_day_choice(
+            now, day, plan, prices, s0, reserve, tomorrow
+        )
+        schedule.set_high_rce_day_choice(day, choice)
+        if choice is not None and choice.chosen is HighRceDayVariant.NORMAL:
             return plan, why_none
-        if choice is not None and choice.chosen is DearDayVariant.FULL_SALE:
+        if choice is not None and choice.chosen is HighRceDayVariant.FULL_SALE:
             return self._full_sale_plan(now, day, choice, prices, tomorrow=tomorrow)
         # A full battery pays better (or the choice lacks an input): the night
         # charge fills it for T1 and the sun goes to the grid all day.
@@ -130,7 +136,7 @@ class MorningDischargeService:
     def _full_sale_plan(
         now: datetime,
         day: date,
-        choice: DearDayChoice,
+        choice: HighRceDayChoice,
         prices: RceDayPrices,
         *,
         tomorrow: bool,
@@ -144,7 +150,7 @@ class MorningDischargeService:
                 f"drogi dzień: sprzedaż {pair[0]:02d}–{pair[-1] + 1:02d} już minęła",
             )
         return (
-            MorningDischargePlan.dear_day_sale(
+            MorningDischargePlan.high_rce_day_sale(
                 day=day, hour=hour, pair=pair, gross_price=prices.gross_at(hour)
             ),
             None,
@@ -268,7 +274,7 @@ class MorningDischargeService:
         """First whole hour inside the slot's window."""
         return hour + (1 if minute else 0)
 
-    def _dear_day_choice(  # noqa: PLR0913, PLR0917 — the plan day's inputs, one caller
+    def _high_rce_day_choice(  # noqa: PLR0913, PLR0917 — the plan day's inputs, one caller
         self,
         now: datetime,
         day: date,
@@ -277,7 +283,7 @@ class MorningDischargeService:
         s0: time,
         reserve: T1SocReserve | None,
         tomorrow: bool,
-    ) -> DearDayChoice | None:
+    ) -> HighRceDayChoice | None:
         """Choose a full battery or a normal day — None while an input is missing.
 
         Valued from the battery as it is now (the evening's level, before the
@@ -297,7 +303,7 @@ class MorningDischargeService:
         for h in range(24):
             zone = zone_for(datetime.combine(day, time(h), tzinfo=now.tzinfo))
             hours.append(
-                DearDayHour(
+                HighRceDayHour(
                     surplus_kwh=profile.total(h * 60, (h + 1) * 60),
                     deficit_kwh=profile.deficit(h * 60, (h + 1) * 60),
                     rce_gross=prices.gross_at(h) / 1000,
@@ -305,7 +311,7 @@ class MorningDischargeService:
                     buy_distribution=rates.distribution[zone] * VAT,
                 )
             )
-        choice = DearDayChoice.decide(
+        choice = HighRceDayChoice.decide(
             day,
             hours,
             soc=soc,
@@ -323,11 +329,11 @@ class MorningDischargeService:
         )
         if now < datetime.combine(day, night.start, tzinfo=now.tzinfo):
             return choice
-        latched = schedule.dear_day_latched(day)
+        latched = schedule.high_rce_day_latched(day)
         if latched is None:
-            schedule.latch_dear_day(day, choice.chosen.value)
+            schedule.latch_high_rce_day(day, choice.chosen.value)
             return choice
-        return choice.with_chosen(DearDayVariant(latched))
+        return choice.with_chosen(HighRceDayVariant(latched))
 
     def _t3_gain(self, day: date) -> float:
         """Return what `day`'s workday T3 sale is worth — given up by a FULL_SALE morning."""

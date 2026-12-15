@@ -15,7 +15,7 @@ The forecast walks `charge_milestones` on Live Soft (p60 consumption) from:
   undercut: 28.10 the outlook started at 21% with the battery at 89%).
   Tomorrow at the T1 reserve with the margin of that start's hour — the lowest
   the morning may leave the battery at — unless the night charges above it
-  and no morning sale is planned (a dear day: 100); a day off without T1 from
+  and no morning sale is planned (a high-RCE day: 100); a day off without T1 from
   the 10% floor. Without prices: the start in force.
 
 The applied start (`ChargeStartShift`, guarded, from the current SoC) may
@@ -234,7 +234,7 @@ class PvChargeService:
         drain until the start (the battery is closed to PV till then). Tomorrow:
         the T1 reserve with the margin step in force at the start (08:00 more
         than later) — or, when the night charges above it (`MorningChargeFloor`,
-        a dear day to 100) and no morning sale is planned, that level less the
+        a high-RCE day to 100) and no morning sale is planned, that level less the
         drain from 07:00; a day off has no T1 — the 10% floor. Without a reserve
         for the day, the level the slots before the start leave the battery at.
         """
@@ -261,7 +261,7 @@ class PvChargeService:
             or schedule.morning_discharge_tomorrow is not None
         ):
             return line
-        # The night lifts the battery above the reserve (weak sun, a dear day)
+        # The night lifts the battery above the reserve (weak sun, a high-RCE day)
         # and no morning sale takes it down: from 07:00 only the house drains it.
         level = float(floor.target)
         drain = profile.deficit(MorningChargeFloor.FIRST_HOUR * 60, start)

@@ -7,7 +7,7 @@ from custom_components.smart_rce.application.night_charge_report import (
     NightChargeReport,
 )
 from custom_components.smart_rce.domain.battery_schedule import MorningChargeFloor
-from custom_components.smart_rce.domain.dear_day_choice import DearDayVariant
+from custom_components.smart_rce.domain.high_rce_day_choice import HighRceDayVariant
 from custom_components.smart_rce.infrastructure.night_charge_notifier import render
 
 
@@ -28,9 +28,9 @@ def _report(**changes) -> NightChargeReport:
             fill=10,
             dip=11,
             target=None,
-            dear_day=False,
+            high_rce_day=False,
         ),
-        "dear_choice": None,
+        "high_rce_day_choice": None,
         "morning_plan": None,
         "morning_why_none": "najdroższa 08:00 (869) nie przebija 12:00 (932)",
     }
@@ -56,19 +56,21 @@ def test_a_weak_sun_lifts_the_night_above_the_reserve():
     assert "dopełni baterię dopiero od 78%" in text
 
 
-def test_a_dear_day_shows_the_full_battery_choice():
+def test_a_high_rce_day_shows_the_full_battery_choice():
     floor = MorningChargeFloor(
         day=date(2026, 11, 19),
         surplus_kwh=0,
         fill=100,
         dip=18,
         target=100,
-        dear_day=True,
+        high_rce_day=True,
     )
-    choice = MagicMock(chosen=DearDayVariant.FULL, full_sale=None)
+    choice = MagicMock(chosen=HighRceDayVariant.FULL, full_sale=None)
     choice.full.value_zl = 19.9
     choice.normal.value_zl = 19.49
-    text = render(_report(target=100, floor=floor, dear_choice=choice, cheap=()))
+    text = render(
+        _report(target=100, floor=floor, high_rce_day_choice=choice, cheap=())
+    )
 
     assert "Drogi dzień: każda godzina 07–16:00 płaci co najmniej 750 zł/MWh." in text
     assert "Pełna bateria +19,90 zł wobec zwykłego dnia +19,49 zł" in text

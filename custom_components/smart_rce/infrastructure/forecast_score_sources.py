@@ -234,8 +234,9 @@ class ForecastScoreSources:
     async def dear_day_choice(self, day: date) -> str | None:
         """Return the dear-day variant chosen for `day` (`full` / `normal`; None: none).
 
-        The plan sensor's `dear_day` attribute (`DearDayChoice`, latched at the
-        night charge's start); only the one whose `day` is `day` counts. A FULL
+        The plan sensor's `high_rce_day` attribute (`HighRceDayChoice`, latched at
+        the night charge's start; `dear_day` until 15.12.2026, still read for the
+        history); only the one whose `day` is `day` counts. A FULL
         day sells nothing in the morning, so the plan is `unknown` all day
         (12.11.2026) — those rows count.
         """
@@ -243,7 +244,11 @@ class ForecastScoreSources:
         mine = [
             str(choice["chosen"])
             for s in states
-            if isinstance(choice := s.attributes.get("dear_day"), dict)
+            if isinstance(
+                choice := s.attributes.get("high_rce_day")
+                or s.attributes.get("dear_day"),
+                dict,
+            )
             and choice.get("day") == day.isoformat()
         ]
         return mine[-1] if mine else None

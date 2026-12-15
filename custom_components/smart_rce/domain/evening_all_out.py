@@ -20,7 +20,7 @@ Two variants, valued hour by hour over T2 from the battery level at its start:
 
 Per hour the grid balance is worth RCE gross when exported (the deposit) and
 the zone's purchase price when bought (energy from the deposit, distribution
-in cash), like `DearDayChoice`. The battery's wear (`CYCLE_COST_PER_KWH` per
+in cash), like `HighRceDayChoice`. The battery's wear (`CYCLE_COST_PER_KWH` per
 kWh it gives) is charged in both. Energy still stored when T2 ends saves a
 night purchase at T3. A pair goes all out when it beats the ladder by
 `MIN_GAIN_ZL[2]` (3 zl), one hour by `MIN_GAIN_ZL[1]` (2 zl); when both
@@ -50,7 +50,7 @@ class EveningAllOutChoice:
     MIN_GAIN_ZL: ClassVar[dict[int, float]] = {1: 2.0, 2: 3.0}
     CYCLE_COST_PER_KWH: ClassVar[float] = 0.25
     FLOOR_SOC: ClassVar[float] = 10.0
-    # Battery power either way (`dear_day_choice.MAX_KWH_PER_H`).
+    # Battery power either way (`high_rce_day_choice.MAX_KWH_PER_H`).
     MAX_KWH_PER_H: ClassVar[float] = 5.0
     ROUND_TRIP: ClassVar[float] = 0.9
 

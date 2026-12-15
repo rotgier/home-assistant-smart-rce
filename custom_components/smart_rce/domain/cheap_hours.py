@@ -2,10 +2,10 @@
 
 An hour from 07:00 to T2 whose gross RCE is below production's export bar
 (`number.ems_export_threshold`). The night charge leaves room for the sun of
-those hours (`MorningChargeFloor`); a day without any is a dear day
+those hours (`MorningChargeFloor`); a day without any is a high-RCE day
 (user's decision 28.10.2026): the night charges to 100 and nothing is sold in
 the morning. Kept outside `battery_schedule` so the forecast scoreboard can tell
-a dear day without importing the aggregate's package (`live_reload` order).
+a high-RCE day without importing the aggregate's package (`live_reload` order).
 """
 
 from __future__ import annotations
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 FIRST_HOUR: Final = 7
 
 
-def is_dear_day(day: date, prices: RceDayPrices, export_threshold: float) -> bool:
+def is_high_rce_day(day: date, prices: RceDayPrices, export_threshold: float) -> bool:
     """Tell whether no hour from 07:00 to T2 is below the export bar."""
     return not cheap_hours(day, prices, export_threshold)
 

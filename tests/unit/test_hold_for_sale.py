@@ -133,7 +133,7 @@ class TestReserveFloor:
         assert service.reserve_floor(_at(SATURDAY, 20)) is None
 
     def test_a_lifted_night_charge_is_not_for_the_house(self):
-        # 29.10.2026: dear day, the night charged to 100 by 06:53, and the
+        # 29.10.2026: high-RCE day, the night charged to 100 by 06:53, and the
         # house was let down to the 50% reserve before 07:00.
         sch = BatterySchedule(today=self._night_charge(enabled=True))
         sch.set_t1_reserve(self._reserve(), _at(SUNDAY, 16))
@@ -180,7 +180,7 @@ class TestReserveFloor:
             fill=100 if target else 10,
             dip=28,
             target=target,
-            dear_day=target == 100,
+            high_rce_day=target == 100,
         )
 
 

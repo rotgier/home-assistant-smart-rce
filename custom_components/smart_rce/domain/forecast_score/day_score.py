@@ -32,7 +32,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 from ..charge_start_shift import to_minutes
-from ..cheap_hours import is_dear_day
+from ..cheap_hours import is_high_rce_day
 from ..consumption_percentile import percentile_by_key
 from ..pv_surplus import DayType, minute_of_day, surplus_window_end
 from ..rce import RceDayPrices
@@ -96,7 +96,7 @@ SCHEMA_VERSION: Final = 17
 # The day-off rule's choice that leaves the start as it was (`day_off_charge.S0`).
 DAY_OFF_KEEPS_START: Final = "s0"
 # The dear-day variant that charges to 100 and sells nothing in the morning
-# (`dear_day_choice.DearDayVariant.FULL`).
+# (`dear_day_choice.HighRceDayVariant.FULL`).
 DEAR_DAY_FULL: Final = "full"
 # From 14.12.2026 (7b24ff0): the night to 100, then the full battery sells to
 # the floor in the dearest T1 pair. The reserve does not steer either, and the
@@ -421,7 +421,7 @@ def _dear_day(inputs: DayInputs, setup: ProductionSetup) -> bool | None:
     if prices is None or len(prices) != 24 or bar is None:
         return None
     day = inputs.actuals.day
-    return is_dear_day(day, RceDayPrices(None, day, tuple(prices)), bar)
+    return is_high_rce_day(day, RceDayPrices(None, day, tuple(prices)), bar)
 
 
 def _full_charge_settled(score: FullChargeScore, cutoff: datetime) -> bool:

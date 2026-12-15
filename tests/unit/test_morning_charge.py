@@ -48,19 +48,19 @@ def _decide(prices: RceDayPrices, pv_rate: float, without_margin: int = 50):
 
 
 class TestDecide:
-    def test_a_dear_day_stores_no_sun_and_charges_to_full(self):
+    def test_a_high_rce_day_stores_no_sun_and_charges_to_full(self):
         # 28.10.2026: every hour 07-16 above the bar, so no surplus counts and
         # the night charge goes to 100 (its sun is exported anyway).
         floor = _decide(_prices(DAY, DEAR), pv_rate=3.0)
         assert (floor.surplus_kwh, floor.fill, floor.dip) == (0.0, 100, 40)
-        assert floor.dear_day
-        assert floor.target == MorningChargeFloor.DEAR_DAY_CAP == 100
+        assert floor.high_rce_day
+        assert floor.target == MorningChargeFloor.HIGH_RCE_DAY_CAP == 100
         assert floor.lifts(65) == 100
-        assert floor.to_dict()["dear_day"] is True
+        assert floor.to_dict()["high_rce_day"] is True
 
     def test_one_cheap_hour_keeps_the_cap_of_90(self):
         floor = _decide(_prices(DAY, DEAR, h12=CHEAP), pv_rate=0.1)
-        assert not floor.dear_day
+        assert not floor.high_rce_day
         assert floor.target == MorningChargeFloor.CAP
 
     def test_a_sunny_cheap_day_leaves_the_reserve_alone(self):
@@ -119,7 +119,7 @@ class TestSchedule:
         engaged = self._engaged(_decide(_prices(DAY, DEAR), pv_rate=3.0))
         assert engaged.target_soc == 100.0
         assert "weak-sun floor 100" in (engaged.target_source or "")
-        assert "dear day" in (engaged.target_source or "")
+        assert "high-RCE day" in (engaged.target_source or "")
 
     def test_without_a_floor_the_reserve_stands(self):
         engaged = self._engaged(None)

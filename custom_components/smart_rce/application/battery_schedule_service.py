@@ -76,7 +76,7 @@ class BatteryScheduleUpdateResult:
 
 if TYPE_CHECKING:
     from ..domain.battery_schedule import T3PeakEvaluation, T3PeakPlan
-    from ..domain.dear_day_choice import DearDayChoice
+    from ..domain.high_rce_day_choice import HighRceDayChoice
     from ..domain.target_soc import TargetSoc
     from ..domain.target_soc_catalog import TargetSocCatalog
     from ..infrastructure.async_task_runner import AsyncTaskRunner
@@ -375,27 +375,29 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         return self._repo.schedule.morning_charge_floor_for(day)
 
     def night_floor_for(self, day: date) -> MorningChargeFloor | None:
-        """Return the floor the night charge runs to (none on a dear day run as normal)."""
+        """Return the floor the night charge runs to (none on a high-RCE day run as normal)."""
         return self._repo.schedule.night_floor_for(day)
 
     @callback
-    def set_dear_day_choice(self, day: date, choice: DearDayChoice | None) -> None:
-        """Take `day`'s dear-day choice (in memory only)."""
-        if self._repo.schedule.set_dear_day_choice(day, choice):
+    def set_high_rce_day_choice(
+        self, day: date, choice: HighRceDayChoice | None
+    ) -> None:
+        """Take `day`'s high-RCE-day choice (in memory only)."""
+        if self._repo.schedule.set_high_rce_day_choice(day, choice):
             self._notify_all()
 
-    def dear_day_choice_for(self, day: date) -> DearDayChoice | None:
-        return self._repo.schedule.dear_day_choice_for(day)
+    def high_rce_day_choice_for(self, day: date) -> HighRceDayChoice | None:
+        return self._repo.schedule.high_rce_day_choice_for(day)
 
     @property
-    def dear_day_choice(self) -> DearDayChoice | None:
-        """Today's dear-day choice, None on another day."""
-        return self.dear_day_choice_for(self._clock().date())
+    def high_rce_day_choice(self) -> HighRceDayChoice | None:
+        """Today's high-RCE-day choice, None on another day."""
+        return self.high_rce_day_choice_for(self._clock().date())
 
     @property
-    def dear_day_choice_tomorrow(self) -> DearDayChoice | None:
-        """Tomorrow's dear-day choice, None on another day (or before 14:00)."""
-        return self.dear_day_choice_for(self._clock().date() + timedelta(days=1))
+    def high_rce_day_choice_tomorrow(self) -> HighRceDayChoice | None:
+        """Tomorrow's high-RCE-day choice, None on another day (or before 14:00)."""
+        return self.high_rce_day_choice_for(self._clock().date() + timedelta(days=1))
 
     @callback
     def set_t3_peak(self, day: date, plan: T3PeakPlan | None) -> None:
@@ -443,13 +445,13 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
             self._repo.save_if_changed()
             self._notify_all()
 
-    def dear_day_latched(self, day: date) -> str | None:
-        return self._repo.schedule.dear_day_latched(day)
+    def high_rce_day_latched(self, day: date) -> str | None:
+        return self._repo.schedule.high_rce_day_latched(day)
 
     @callback
-    def latch_dear_day(self, day: date, variant: str | None) -> None:
-        """Latch `day`'s dear-day variant at the night charge's start (persisted)."""
-        if self._repo.schedule.latch_dear_day(day, variant):
+    def latch_high_rce_day(self, day: date, variant: str | None) -> None:
+        """Latch `day`'s high-RCE-day variant at the night charge's start (persisted)."""
+        if self._repo.schedule.latch_high_rce_day(day, variant):
             self._repo.save_if_changed()
 
     @property
@@ -494,7 +496,7 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         """How low the house may take the battery before the morning ahead.
 
         The T1 reserve of that morning — or the night charge's target when the
-        weak-sun floor lifts it (a dear day to 100): what the night buys at T3
+        weak-sun floor lifts it (a high-RCE day to 100): what the night buys at T3
         for T1 is not for the house to use up before 07:00 (29.10.2026: charged
         to 100 at 06:53, then DoD 50 let the house draw it down to the reserve).
         """

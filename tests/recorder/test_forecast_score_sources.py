@@ -213,6 +213,24 @@ async def test_a_full_dear_day_is_read_while_the_plan_is_unknown_all_day(
     assert await _sources(hass).dear_day_choice(DAY) == "full"
 
 
+async def test_the_choice_reads_the_new_key_after_the_rename(
+    recorder_mock: Any, hass: HomeAssistant, freezer: FrozenDateTimeFactory
+) -> None:
+    """From 15.12.2026 the plan carries the choice in `high_rce_day`."""
+    await hass.config.async_set_time_zone("Europe/Warsaw")
+    freezer.move_to(datetime(2026, 10, 19, 1, 0, tzinfo=TZ))
+    hass.states.async_set(
+        PLAN_ENTITY,
+        "10",
+        {"high_rce_day": {"day": "2026-10-19", "chosen": "full_sale"}},
+    )
+    await hass.async_block_till_done()
+    freezer.move_to(datetime(2026, 10, 19, 9, 0, tzinfo=TZ))
+    await async_wait_recording_done(hass)
+
+    assert await _sources(hass).dear_day_choice(DAY) == "full_sale"
+
+
 async def test_the_t3_sale_is_the_latched_plan_even_while_the_plan_is_unknown(
     recorder_mock: Any, hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ) -> None:

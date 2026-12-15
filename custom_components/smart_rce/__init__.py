@@ -215,7 +215,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartRceConfigEntry) -> 
 
     # Workday night charge on Telegram (user's decision 19.11.2026): a preview of
     # tomorrow after the evening plan's 21:05 run, and today's decision once the
-    # night charge has started and the dear-day choice has latched (04:00).
+    # night charge has started and the high-RCE-day choice has latched (04:00).
     night_notifier = NightChargeNotifier(hass, entry)
 
     @callback
@@ -269,7 +269,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: SmartRceConfigEntry) -> 
     )
 
     # T3 before the morning discharge: a FULL_SALE morning is valued against
-    # the day's T3 sale (`DearDayChoice`), and the dear-day choice latches at
+    # the day's T3 sale (`HighRceDayChoice`), and the high-RCE-day choice latches at
     # 01:00 — a restart right before it must not latch on a tick without T3.
     @callback
     def _refresh_morning_discharge(_now: object) -> None:
@@ -568,7 +568,7 @@ def live_reload() -> None:
     reload(
         import_module("custom_components.smart_rce.application.evening_all_out_service")
     )
-    # night_charge_report compares SlotKind / DearDayVariant — after battery_schedule.
+    # night_charge_report compares SlotKind / HighRceDayVariant — after battery_schedule.
     reload(import_module("custom_components.smart_rce.application.night_charge_report"))
     reload(
         import_module(

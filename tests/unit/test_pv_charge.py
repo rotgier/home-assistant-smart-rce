@@ -389,11 +389,11 @@ class TestService:
         assert service.outlook.start_soc == 44.0
         assert (tomorrow, True) in asked
 
-    def test_tomorrow_on_a_dear_day_starts_from_the_night_charge(self):
+    def test_tomorrow_on_a_high_rce_day_starts_from_the_night_charge(self):
         # 28.10.2026: the night charges to 100 and nothing sells it in the
         # morning — the preview must not start from the 44% reserve.
         now = datetime(2026, 10, 17, 21, 30, tzinfo=TZ)
-        dear = SimpleNamespace(target=100, dear_day=True)
+        dear = SimpleNamespace(target=100, high_rce_day=True)
         service, _o, _a = self._service(
             now,
             plan_day=date(2026, 10, 18),
@@ -406,7 +406,7 @@ class TestService:
 
     def test_tomorrow_with_a_morning_sale_stays_on_the_reserve(self):
         now = datetime(2026, 10, 17, 21, 30, tzinfo=TZ)
-        weak = SimpleNamespace(target=90, dear_day=False)
+        weak = SimpleNamespace(target=90, high_rce_day=False)
         service, _o, _a = self._service(
             now,
             plan_day=date(2026, 10, 18),

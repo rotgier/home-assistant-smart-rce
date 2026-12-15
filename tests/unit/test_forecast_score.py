@@ -13,7 +13,7 @@ from custom_components.smart_rce.domain.battery_schedule.morning_discharge impor
 from custom_components.smart_rce.domain.charge_curve import SocBand
 from custom_components.smart_rce.domain.charge_slots import ChargeSlots
 from custom_components.smart_rce.domain.charge_start_shift import full_charge_minute
-from custom_components.smart_rce.domain.cheap_hours import is_dear_day
+from custom_components.smart_rce.domain.cheap_hours import is_high_rce_day
 from custom_components.smart_rce.domain.consumption_percentile import percentile_by_key
 from custom_components.smart_rce.domain.consumption_profiles import ConsumptionProfile
 from custom_components.smart_rce.domain.energy_day import EnergyDay
@@ -685,9 +685,9 @@ class TestRanking:
     def test_a_dear_day_has_no_hour_from_7_to_t2_below_the_bar(self):
         day = date(2026, 10, 29)
         dear = RceDayPrices(None, day, tuple([800.0] * 24))
-        assert is_dear_day(day, dear, 750.0)
+        assert is_high_rce_day(day, dear, 750.0)
         cheap = RceDayPrices(None, day, tuple([800.0] * 11 + [500.0] + [800.0] * 12))
-        assert not is_dear_day(day, cheap, 750.0)
+        assert not is_high_rce_day(day, cheap, 750.0)
 
 
 class TestMomentCharts:

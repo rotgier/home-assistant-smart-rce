@@ -1,10 +1,10 @@
 """NightChargeReport — what the workday night charge will do and why, for Telegram.
 
 Gathers what the schedule already decided for a workday morning: the night
-charge's target (the T1 reserve, lifted by the weak-sun floor or the dear day),
-the dear-day choice, the morning sale plan or why there is none, and the cheap
+charge's target (the T1 reserve, lifted by the weak-sun floor or the high-RCE day),
+the high-RCE-day choice, the morning sale plan or why there is none, and the cheap
 hours behind it all. Sent as a preview with the evening plan (21:06, for
-tomorrow) and again when the night charge starts and the dear-day choice is
+tomorrow) and again when the night charge starts and the high-RCE-day choice is
 latched (04:01, for today) — user's decision 19.11.2026. Reads only; decides
 nothing.
 """
@@ -21,7 +21,7 @@ from ..domain.pv_surplus import surplus_window_end
 
 if TYPE_CHECKING:
     from ..domain.battery_schedule import MorningChargeFloor, MorningDischargePlan
-    from ..domain.dear_day_choice import DearDayChoice
+    from ..domain.high_rce_day_choice import HighRceDayChoice
     from .ems import Ems
 
 
@@ -39,7 +39,7 @@ class NightChargeReport:
     t2_hour: int
     cheap: tuple[int, ...]
     floor: MorningChargeFloor | None
-    dear_choice: DearDayChoice | None
+    high_rce_day_choice: HighRceDayChoice | None
     morning_plan: MorningDischargePlan | None
     morning_why_none: str | None
 
@@ -73,7 +73,7 @@ class NightChargeReport:
             t2_hour=surplus_window_end(day),
             cheap=tuple(cheap_hours(day, prices, threshold)),
             floor=schedule.morning_charge_floor_for(day),
-            dear_choice=schedule.dear_day_choice_for(day),
+            high_rce_day_choice=schedule.high_rce_day_choice_for(day),
             morning_plan=schedule.morning_discharge_for(day),
             morning_why_none=schedule.morning_discharge_why_none_for(day),
         )

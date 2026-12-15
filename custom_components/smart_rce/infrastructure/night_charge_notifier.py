@@ -1,7 +1,7 @@
 """Reports the workday night charge to Telegram: a preview and the latched decision.
 
 21:06 (after the evening plan's 21:05 run) — tomorrow's morning, as planned so
-far; 04:01 (the dear-day choice latched at the night window's start) —
+far; 04:01 (the high-RCE-day choice latched at the night window's start) —
 today's, as it will run. Text only, no call (user's decision 19.11.2026).
 
 No line may begin with "start" — CallMeBot's firewall answers 403 (see
@@ -17,7 +17,11 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 
 from ..domain.battery_schedule import MorningDischargeBranch
-from ..domain.dear_day_choice import MIN_ADVANTAGE_ZL, DearDayChoice, DearDayVariant
+from ..domain.high_rce_day_choice import (
+    MIN_ADVANTAGE_ZL,
+    HighRceDayChoice,
+    HighRceDayVariant,
+)
 from .battery_schedule_notifier import NOTIFY_TEXT_SCRIPT
 
 if TYPE_CHECKING:
@@ -76,17 +80,20 @@ def render(report: NightChargeReport) -> str:
 def _why(report: NightChargeReport) -> list[str]:
     floor = report.floor
     bar = f"{report.export_threshold:.0f} zł/MWh"
-    if floor is not None and floor.dear_day:
+    if floor is not None and floor.high_rce_day:
         lines = [
             (
                 f"Drogi dzień: każda godzina {report.first_hour:02d}–"
                 f"{report.t2_hour:02d}:00 płaci co najmniej {bar}."
             )
         ]
-        choice = report.dear_choice
+        choice = report.high_rce_day_choice
         if choice is None:
             lines.append("Wybór pełna bateria / zwykły dzień jeszcze niepoliczony.")
-        elif choice.chosen is DearDayVariant.FULL_SALE and choice.full_sale is not None:
+        elif (
+            choice.chosen is HighRceDayVariant.FULL_SALE
+            and choice.full_sale is not None
+        ):
             first, last = choice.sale_hours[0], choice.sale_hours[-1] + 1
             sale = choice.full_sale
             lines.append(
@@ -99,7 +106,7 @@ def _why(report: NightChargeReport) -> list[str]:
                 "Noc do 100%, rano sprzedaż na maksa, potem T1 z baterii i z sieci, "
                 "doładowanie w T3."
             )
-        elif choice.chosen is DearDayVariant.FULL:
+        elif choice.chosen is HighRceDayVariant.FULL:
             lines.append(
                 f"Pełna bateria {_zl(choice.full.value_zl)} wobec zwykłego dnia "
                 f"{_zl(choice.normal.value_zl)} (zwykły musiałby być lepszy o "
@@ -132,7 +139,7 @@ def _why(report: NightChargeReport) -> list[str]:
     ]
 
 
-def _full_sale_rejected(choice: DearDayChoice) -> list[str]:
+def _full_sale_rejected(choice: HighRceDayChoice) -> list[str]:
     """Why the morning sale lost (user, 15.12.2026: the 04:01 report did not say)."""
     sale = choice.full_sale
     advantage = choice.full_sale_advantage_zl
@@ -150,7 +157,7 @@ def _full_sale_rejected(choice: DearDayChoice) -> list[str]:
 
 def _morning(report: NightChargeReport) -> str:
     plan = report.morning_plan
-    if plan is not None and plan.branch is MorningDischargeBranch.DEAR_DAY_SALE:
+    if plan is not None and plan.branch is MorningDischargeBranch.HIGH_RCE_DAY_SALE:
         first = plan.hours[0]
         return (
             f"Poranna sprzedaż: {first:02d}–{plan.hours[-1] + 1:02d} na maksa do "
@@ -162,7 +169,7 @@ def _morning(report: NightChargeReport) -> str:
             f"({_zl_kwh(plan.gross_price / 1000)})."
         )
     if _full_battery_chosen(report):
-        # The planner's why_none repeats the dear-day choice in raw form.
+        # The planner's why_none repeats the high-RCE-day choice in raw form.
         return "Poranna sprzedaż: brak — pełna bateria pokrywa T1."
     why = report.morning_why_none or "brak planu"
     return f"Poranna sprzedaż: brak — {why}."
@@ -170,12 +177,12 @@ def _morning(report: NightChargeReport) -> str:
 
 def _full_battery_chosen(report: NightChargeReport) -> bool:
     floor = report.floor
-    choice = report.dear_choice
+    choice = report.high_rce_day_choice
     return (
         floor is not None
-        and floor.dear_day
+        and floor.high_rce_day
         and choice is not None
-        and choice.chosen is DearDayVariant.FULL
+        and choice.chosen is HighRceDayVariant.FULL
     )
 
 

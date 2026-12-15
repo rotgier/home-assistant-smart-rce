@@ -16,7 +16,7 @@ half-sold battery.
 Tomorrow's plan is worked out too, once its prices are out, so the chart shows
 it the evening before (user, 25.11.2026). It is never latched: on the day the
 plan is recomputed from the battery as it stands. The preview assumes a full
-battery at 13:00 on a workday (the high-price days that sell are dear days,
+battery at 13:00 on a workday (the high-price days that sell are high-RCE days,
 charged to 100% overnight) and the floor at dawn on a day off (the house draws
 the battery overnight), the day's PV on top.
 """
@@ -233,7 +233,7 @@ class T3PeakService:
     def workday_gain_at(self, day: date, soc_at_13: float) -> float:
         """Return what `day`'s workday T3 sale is worth from `soc_at_13` at 13:00.
 
-        The dear-day choice (`DearDayChoice`) values each morning variant with
+        The high-RCE-day choice (`HighRceDayChoice`) values each morning variant with
         the T3 sale its own 13:00 level allows; it latches at 01:00, when the
         live plan still starts from the evening's empty battery. 0 when the
         day sells nothing (or is not a winter workday).

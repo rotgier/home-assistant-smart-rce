@@ -53,7 +53,7 @@ Phase classification + decisions:
     DoD=0: the battery waits for it.
   - **RESERVE_FLOOR**: a workday morning ahead. The house may draw down to
     that morning's T1 reserve (DoD = 100 - reserve), no further — or to the
-    night charge's target when the weak-sun floor lifts it (a dear day: 100,
+    night charge's target when the weak-sun floor lifts it (a high-RCE day: 100,
     DoD 0), since 29.10.2026: what the night buys for T1 stays for T1
     (`BatteryScheduleService.reserve_floor`).
   - **RELEASED**: otherwise the house may draw down to 10% (DoD=90).

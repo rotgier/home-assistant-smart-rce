@@ -56,8 +56,8 @@ class MorningDischargeBranch(StrEnum):
     ARBITRAGE = "arbitrage"
     """Price at or above the bar: ARBITRAGE_PP above the reserve, capped at fill."""
 
-    DEAR_DAY_SALE = "dear_day_sale"
-    """A dear day run as FULL_SALE: the night's full battery sells to the floor in a pair."""
+    HIGH_RCE_DAY_SALE = "high_rce_day_sale"
+    """A high-RCE day run as FULL_SALE: the night's full battery sells to the floor in a pair."""
 
 
 @dataclass(frozen=True)
@@ -126,10 +126,10 @@ class MorningDischargePlan:
         )
 
     @classmethod
-    def dear_day_sale(
+    def high_rce_day_sale(
         cls, *, day: date, hour: int, pair: tuple[int, ...], gross_price: float
     ) -> MorningDischargePlan:
-        """Build the FULL_SALE morning (`DearDayChoice`, user's decision 14.12.2026).
+        """Build the FULL_SALE morning (`HighRceDayChoice`, user's decision 14.12.2026).
 
         Full power down to the floor through the pair (the schedule runs the
         slot IMMEDIATE for this branch).
@@ -141,7 +141,7 @@ class MorningDischargePlan:
             reserve=cls.FLOOR,
             fill=cls.FLOOR,
             gross_price=gross_price,
-            branch=MorningDischargeBranch.DEAR_DAY_SALE,
+            branch=MorningDischargeBranch.HIGH_RCE_DAY_SALE,
             hours=pair,
         )
 
@@ -180,7 +180,7 @@ class MorningDischargePlan:
     @property
     def end(self) -> time:
         """Hour's end; a FULL_SALE morning runs to the end of its pair."""
-        if self.branch is MorningDischargeBranch.DEAR_DAY_SALE and self.hours:
+        if self.branch is MorningDischargeBranch.HIGH_RCE_DAY_SALE and self.hours:
             return time(self.hours[-1] + 1, 0)
         return time(self.hour + 1, 0)
 

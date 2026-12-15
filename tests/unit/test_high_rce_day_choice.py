@@ -1,4 +1,4 @@
-"""DearDayChoice — a dear workday kept full, run as a normal one (08.11.2026) or sold in the morning (14.12.2026)."""
+"""HighRceDayChoice — a high-RCE workday kept full, run as a normal one (08.11.2026) or sold in the morning (14.12.2026)."""
 
 from __future__ import annotations
 
@@ -12,11 +12,11 @@ from custom_components.smart_rce.domain.battery_schedule import (
     SlotKind,
     T1SocReserve,
 )
-from custom_components.smart_rce.domain.dear_day_choice import (
+from custom_components.smart_rce.domain.high_rce_day_choice import (
     MIN_ADVANTAGE_ZL,
-    DearDayChoice,
-    DearDayHour,
-    DearDayVariant,
+    HighRceDayChoice,
+    HighRceDayHour,
+    HighRceDayVariant,
 )
 import pytest
 
@@ -38,13 +38,13 @@ T1, T3 = (0.83, 0.33), (0.45, 0.18)
 NO_FULL_SALE = 1000.0
 
 
-def _hours(pv_factor: float = 1.0) -> list[DearDayHour]:
+def _hours(pv_factor: float = 1.0) -> list[HighRceDayHour]:
     out = []
     for h in range(24):
         pv, cons = PV.get(h, 0.0) * pv_factor, CONS.get(h, 0.5)
         energy, distribution = T1 if 7 <= h < 13 else T3
         out.append(
-            DearDayHour(
+            HighRceDayHour(
                 surplus_kwh=max(0.0, pv - cons),
                 deficit_kwh=max(0.0, cons - pv),
                 rce_gross=RCE[h] * 1.23 / 1000,
@@ -61,8 +61,8 @@ def _choice(
     pv_factor: float = 1.0,
     sale=(7, 8, 9),
     t3_gain: float = NO_FULL_SALE,
-) -> DearDayChoice:
-    return DearDayChoice.decide(
+) -> HighRceDayChoice:
+    return HighRceDayChoice.decide(
         DAY,
         _hours(pv_factor),
         soc=soc,
@@ -81,7 +81,7 @@ class TestFullSale:
     def test_a_dear_morning_sells_the_full_battery_in_its_dearest_pair(self):
         # 09.11.2026: 07:00 2333, 08:00 2355 gross — the pair 07-09.
         choice = _choice(22.0, t3_gain=0.0)
-        assert choice.chosen is DearDayVariant.FULL_SALE
+        assert choice.chosen is HighRceDayVariant.FULL_SALE
         assert choice.sale_hours in {(7,), (7, 8)}
         assert choice.full_sale is not None
         assert choice.full_sale.night_target == 100
@@ -94,7 +94,7 @@ class TestFullSale:
         bare = _choice(22.0, t3_gain=0.0)
         assert bare.full_sale_advantage_zl is not None
         with_t3 = _choice(22.0, t3_gain=bare.full_sale_advantage_zl)
-        assert with_t3.chosen is not DearDayVariant.FULL_SALE
+        assert with_t3.chosen is not HighRceDayVariant.FULL_SALE
         assert with_t3.sale_hours == ()
 
     def test_the_describe_line_names_the_hours_and_the_cash(self):
@@ -103,7 +103,7 @@ class TestFullSale:
         assert "gotówka" in text
 
     def test_one_hour_and_the_pair_face_their_own_bars(self):
-        from custom_components.smart_rce.domain.dear_day_choice import (  # noqa: PLC0415
+        from custom_components.smart_rce.domain.high_rce_day_choice import (  # noqa: PLC0415
             FULL_SALE_MIN_ADVANTAGE_ZL,
         )
 
@@ -117,7 +117,7 @@ class TestFullSale:
             seen.append(soc)
             return 0.1 * max(0.0, soc - 30)
 
-        choice = DearDayChoice.decide(
+        choice = HighRceDayChoice.decide(
             DAY,
             _hours(),
             soc=22.0,
@@ -139,14 +139,14 @@ class TestDecide:
     def test_a_full_battery_sells_in_the_dear_morning(self):
         # 09.11.2026: 07:00 at 2355 gross, the sun refills 10-12 at ~970.
         choice = _choice(99.0)
-        assert choice.chosen is DearDayVariant.NORMAL
+        assert choice.chosen is HighRceDayVariant.NORMAL
         assert choice.advantage_zl > 4.0
         assert choice.normal.sold_kwh > 5.0
 
     def test_an_empty_battery_charges_the_night_to_full(self):
         # The night's T3 energy covers T1 and the sun goes to the grid.
         choice = _choice(22.0)
-        assert choice.chosen is DearDayVariant.FULL
+        assert choice.chosen is HighRceDayVariant.FULL
         assert choice.normal.sold_kwh == 0.0
 
     def test_the_normal_night_never_buys_to_sell(self):
@@ -163,7 +163,7 @@ class TestDecide:
         # A small edge is not enough: the forecast has its error.
         choice = _choice(60.0, sale=())
         assert choice.advantage_zl < MIN_ADVANTAGE_ZL
-        assert choice.chosen is DearDayVariant.FULL
+        assert choice.chosen is HighRceDayVariant.FULL
 
     def test_to_dict_lists_the_variants(self):
         d = _choice(99.0).to_dict()
@@ -173,8 +173,8 @@ class TestDecide:
 
     def test_with_chosen_keeps_the_values(self):
         choice = _choice(99.0)
-        latched = choice.with_chosen(DearDayVariant.FULL)
-        assert latched.chosen is DearDayVariant.FULL
+        latched = choice.with_chosen(HighRceDayVariant.FULL)
+        assert latched.chosen is HighRceDayVariant.FULL
         assert latched.advantage_zl == choice.advantage_zl
 
 
@@ -197,22 +197,22 @@ def _schedule() -> BatterySchedule:
     sch = BatterySchedule(today=today)
     sch.set_t1_reserve(_reserve(), datetime(2026, 11, 8, 22, 0, tzinfo=UTC))
     dear = MorningChargeFloor(
-        day=DAY, surplus_kwh=0.0, fill=100, dip=12, target=100, dear_day=True
+        day=DAY, surplus_kwh=0.0, fill=100, dip=12, target=100, high_rce_day=True
     )
     sch.set_morning_charge_floor(DAY, dear)
     return sch
 
 
 class TestSchedule:
-    def test_a_dear_day_lifts_the_night_to_full(self):
+    def test_a_high_rce_day_lifts_the_night_to_full(self):
         sch = _schedule()
         assert sch.night_floor_for(DAY) is not None
         entry = sch._effective_entry(SlotKind.CHARGE_MORNING_AUTO, DAY)
         assert entry.target_soc == 100
 
-    def test_a_dear_day_run_as_normal_charges_to_the_reserve(self):
+    def test_a_high_rce_day_run_as_normal_charges_to_the_reserve(self):
         sch = _schedule()
-        sch.set_dear_day_choice(DAY, _choice(99.0))
+        sch.set_high_rce_day_choice(DAY, _choice(99.0))
         assert sch.night_floor_for(DAY) is None
         assert sch.morning_charge_floor_for(DAY) is not None  # raw, for the plan
         entry = sch._effective_entry(SlotKind.CHARGE_MORNING_AUTO, DAY)
@@ -221,31 +221,32 @@ class TestSchedule:
     def test_a_full_sale_day_keeps_the_night_at_full(self):
         sch = _schedule()
         choice = _choice(22.0, t3_gain=0.0)
-        assert choice.chosen is DearDayVariant.FULL_SALE
-        sch.set_dear_day_choice(DAY, choice)
+        assert choice.chosen is HighRceDayVariant.FULL_SALE
+        sch.set_high_rce_day_choice(DAY, choice)
         entry = sch._effective_entry(SlotKind.CHARGE_MORNING_AUTO, DAY)
         assert entry.target_soc == 100
 
     def test_a_full_sale_latch_reads_back(self):
         sch = _schedule()
-        sch.latch_dear_day(DAY, DearDayVariant.FULL_SALE.value)
+        sch.latch_high_rce_day(DAY, HighRceDayVariant.FULL_SALE.value)
         restored = BatterySchedule.from_dict(sch.to_dict())
         assert (
-            DearDayVariant(restored.dear_day_latched(DAY)) is DearDayVariant.FULL_SALE
+            HighRceDayVariant(restored.high_rce_day_latched(DAY))
+            is HighRceDayVariant.FULL_SALE
         )
 
     def test_the_latch_survives_a_restart(self):
         sch = _schedule()
-        assert sch.latch_dear_day(DAY, "full")
-        assert not sch.latch_dear_day(DAY, "full")
+        assert sch.latch_high_rce_day(DAY, "full")
+        assert not sch.latch_high_rce_day(DAY, "full")
         restored = BatterySchedule.from_dict(sch.to_dict())
-        assert restored.dear_day_latched(DAY) == "full"
-        assert restored.dear_day_latched(date(2026, 11, 10)) is None
+        assert restored.high_rce_day_latched(DAY) == "full"
+        assert restored.high_rce_day_latched(date(2026, 11, 10)) is None
 
     @pytest.mark.parametrize("raw", [None, ["bad"], ["2026-11-09"]])
     def test_a_broken_latch_is_dropped(self, raw):
-        data = _schedule().to_dict() | {"dear_day_latch": raw}
-        assert BatterySchedule.from_dict(data).dear_day_latched(DAY) is None
+        data = _schedule().to_dict() | {"high_rce_day_latch": raw}
+        assert BatterySchedule.from_dict(data).high_rce_day_latched(DAY) is None
 
 
 def test_a_full_sale_morning_runs_its_whole_pair_at_full_power():
@@ -260,7 +261,7 @@ def test_a_full_sale_morning_runs_its_whole_pair_at_full_power():
     kind = SlotKind.DISCHARGE_MORNING_AUTO
     today[kind] = today[kind].with_enabled(True)
     sch = BatterySchedule(today=today)
-    plan = MorningDischargePlan.dear_day_sale(
+    plan = MorningDischargePlan.high_rce_day_sale(
         day=DAY, hour=8, pair=(8, 9), gross_price=3600.0
     )
     sch.set_morning_discharge(plan)
@@ -269,3 +270,10 @@ def test_a_full_sale_morning_runs_its_whole_pair_at_full_power():
     assert (entry.start, entry.end) == (time(8), time(10))
     assert entry.target_soc == 10
     assert entry.behavior is SlotBehavior.IMMEDIATE
+
+
+def test_a_latch_stored_under_the_old_key_reads_back():
+    """`dear_day_latch` until 15.12.2026 — a restart after the rename keeps it."""
+    sch = BatterySchedule.from_dict({"dear_day_latch": ["2026-11-09", "full_sale"]})
+    assert sch.high_rce_day_latched(DAY) == "full_sale"
+    assert "high_rce_day_latch" in sch.to_dict()

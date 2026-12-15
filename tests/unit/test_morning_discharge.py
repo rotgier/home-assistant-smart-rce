@@ -23,11 +23,11 @@ from custom_components.smart_rce.domain.charge_start_shift import (
     find_candidate,
     lowest_soc_the_sun_fills,
 )
-from custom_components.smart_rce.domain.dear_day_choice import (
-    MIN_ADVANTAGE_ZL,
-    DearDayVariant,
-)
 from custom_components.smart_rce.domain.evening_plan import EveningPlan
+from custom_components.smart_rce.domain.high_rce_day_choice import (
+    MIN_ADVANTAGE_ZL,
+    HighRceDayVariant,
+)
 from custom_components.smart_rce.domain.pv_forecast import PvForecast
 from custom_components.smart_rce.domain.pv_surplus import (
     SurplusProfile,
@@ -248,7 +248,7 @@ def _service(
     """Plan for DAY at `now`; with `tomorrow` the plan for NEXT (same inputs).
 
     With `why`, the reason there is no plan instead. `latch` / `choices`
-    collect the dear-day latch and choices by day.
+    collect the high-RCE-day latch and choices by day.
     """
     plans: dict = {}
     why_none: dict = {}
@@ -256,9 +256,9 @@ def _service(
     choices = {} if choices is None else choices
     entry = _auto_discharge()
     schedule = SimpleNamespace(
-        set_dear_day_choice=choices.__setitem__,
-        dear_day_latched=latch.get,
-        latch_dear_day=latch.__setitem__,
+        set_high_rce_day_choice=choices.__setitem__,
+        high_rce_day_latched=latch.get,
+        latch_high_rce_day=latch.__setitem__,
         slot=lambda scope, kind: (
             BatteryScheduleEntry.default_for(kind)
             if kind is SlotKind.CHARGE_MORNING_AUTO
@@ -301,38 +301,38 @@ def _service(
 
 
 class TestService:
-    def test_a_dear_day_with_an_empty_battery_keeps_the_night_charge(self):
+    def test_a_high_rce_day_with_an_empty_battery_keeps_the_night_charge(self):
         # 28.10.2026: every hour 07-16 above the bar and the battery low in
         # the evening — the night charges to 100 for T1, nothing is sold.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         choices: dict = {}
         assert _service(6.0, floor=dear, soc=22.0, choices=choices) is None
-        assert choices[DAY].chosen is DearDayVariant.FULL
+        assert choices[DAY].chosen is HighRceDayVariant.FULL
         why = _service(6.0, floor=dear, soc=22.0, why=True)
         assert why.startswith("drogi dzień") and "do 100%" in why
         assert "zwykły dzień" in why
 
-    def test_a_dear_day_with_a_full_battery_runs_the_normal_sale(self):
+    def test_a_high_rce_day_with_a_full_battery_runs_the_normal_sale(self):
         # 09.11.2026 shape: the battery full from the day before, the morning
         # far dearer than the hours the sun refills it in — sell as usual.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         choices: dict = {}
         plan = _service(6.0, floor=dear, soc=99.0, now=_at(3, 0), choices=choices)
         assert plan is not None and plan.hour == 8
-        assert choices[DAY].chosen is DearDayVariant.NORMAL
+        assert choices[DAY].chosen is HighRceDayVariant.NORMAL
         assert choices[DAY].advantage_zl >= MIN_ADVANTAGE_ZL
 
     def test_the_choice_latches_at_the_night_charge_start(self):
         # At 04:00 the evening's empty battery chose FULL; by 06:30 the night
         # has filled it — the sale must not start on what the night bought.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         latch: dict = {}
         assert _service(6.0, floor=dear, soc=22.0, now=_at(4, 0), latch=latch) is None
         assert latch == {DAY: "full"}
         assert _service(6.0, floor=dear, soc=99.0, now=_at(6, 30), latch=latch) is None
 
     def test_before_the_night_charge_the_choice_follows_the_battery(self):
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         latch: dict = {}
         # The night window opens at 01:00 (user's decision 29.11.2026).
         assert _service(6.0, floor=dear, soc=22.0, now=_at(0, 0), latch=latch) is None
@@ -341,7 +341,7 @@ class TestService:
 
     def test_a_full_sale_day_sells_the_night_in_its_pair(self):
         # 14.12.2026: no T3 sale to give up — the morning pair wins.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         choices: dict = {}
         prices = list(PRICES)
         prices[8], prices[9] = 3000.0, 2900.0
@@ -354,9 +354,9 @@ class TestService:
             choices=choices,
             t3_gain=0.0,
         )
-        assert choices[DAY].chosen is DearDayVariant.FULL_SALE
+        assert choices[DAY].chosen is HighRceDayVariant.FULL_SALE
         assert plan is not None
-        assert plan.branch is MorningDischargeBranch.DEAR_DAY_SALE
+        assert plan.branch is MorningDischargeBranch.HIGH_RCE_DAY_SALE
         assert plan.target == 10
         assert plan.hours == choices[DAY].sale_hours
         assert plan.hours in {(8,), (8, 9)}
@@ -366,7 +366,7 @@ class TestService:
 
     def test_a_cold_battery_refilling_slowly_keeps_the_night_full(self):
         # At 7 A the afternoon refills ~2 kWh an hour: short of full at T2.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         prices = list(PRICES)
         prices[8], prices[9] = 3000.0, 2900.0
         warm: dict = {}
@@ -388,7 +388,7 @@ class TestService:
     def test_the_t3_gain_comes_from_each_variants_1300_level_when_wired(self):
         # 01:00: the live T3 plan starts from the evening's empty battery and
         # finds no sale; the choice asks for the gain from FULL's 13:00 level.
-        dear = SimpleNamespace(dear_day=True, target=100)
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         prices = list(PRICES)
         prices[8], prices[9] = 3000.0, 2900.0
         choices: dict = {}
@@ -403,14 +403,14 @@ class TestService:
             t3_from_full=lambda day, soc: 1000.0 if soc > 50 else 0.0,
         )
         assert choices[DAY].t3_gain_zl == 1000.0
-        assert choices[DAY].chosen is not DearDayVariant.FULL_SALE
+        assert choices[DAY].chosen is not HighRceDayVariant.FULL_SALE
 
-    def test_a_dear_day_without_the_battery_reading_keeps_the_night_charge(self):
-        dear = SimpleNamespace(dear_day=True, target=100)
+    def test_a_high_rce_day_without_the_battery_reading_keeps_the_night_charge(self):
+        dear = SimpleNamespace(high_rce_day=True, target=100)
         assert _service(6.0, floor=dear, soc=None) is None
 
     def test_a_floor_on_an_ordinary_day_does_not_stop_the_sale(self):
-        weak = SimpleNamespace(dear_day=False, target=90)
+        weak = SimpleNamespace(high_rce_day=False, target=90)
         assert _service(6.0, floor=weak) is not None
 
     def test_no_plan_says_which_later_hour_outbids_the_morning(self):

@@ -49,7 +49,7 @@ from .t1_reserve import T1SocReserve
 from .t3_peak import T3PeakPlan
 
 if TYPE_CHECKING:
-    from ..dear_day_choice import DearDayChoice
+    from ..high_rce_day_choice import HighRceDayChoice
 
 # Default of the export bar — the planners' long-standing 750 gross.
 DEFAULT_EXPORT_THRESHOLD: Final[float] = MorningDischargePlan.EXPORT_THRESHOLD
@@ -108,7 +108,7 @@ class BatterySchedule:
         sessions: list[SlotSession] | None = None,
         evening_day: date | None = None,
         export_threshold: float | None = None,
-        dear_day_latch: tuple[date, str] | None = None,
+        high_rce_day_latch: tuple[date, str] | None = None,
         t3_peak_latch: T3PeakPlan | None = None,
         night_charge_limit: tuple[date, float] | None = None,
         evening_all_out: tuple[date, int] | None = None,
@@ -160,14 +160,14 @@ class BatterySchedule:
         # rebuilt within a minute of a restart from the forecast and prices.
         self._morning_discharge: dict[date, MorningDischargePlan] = {}
         self._morning_charge_floor: dict[date, MorningChargeFloor] = {}
-        # A dear workday's choice between a full battery and a normal day
-        # (`DearDayChoice`), by day — in memory, rebuilt every minute.
-        self._dear_day_choice: dict[date, DearDayChoice] = {}
+        # A high-RCE workday's choice between a full battery and a normal day
+        # (`HighRceDayChoice`), by day — in memory, rebuilt every minute.
+        self._high_rce_day_choice: dict[date, HighRceDayChoice] = {}
         # The variant latched when the day's night charge started: from then
         # on the battery level reflects the choice itself, so recomputing
         # from it would flip a full night into a morning sale of what the
         # night bought. Persisted, so a restart in the morning keeps it.
-        self._dear_day_latch = dear_day_latch
+        self._high_rce_day_latch = high_rce_day_latch
         # Today's afternoon T3 sale. Recomputed every minute until its first
         # hour (13:00), then latched — persisted, so a restart in the middle of
         # the afternoon keeps the sale and the split charge window.
@@ -466,52 +466,58 @@ class BatterySchedule:
         return self._morning_charge_floor.get(day)
 
     def night_floor_for(self, day: date) -> MorningChargeFloor | None:
-        """Return the night charge's floor: none on a dear day run as a normal one.
+        """Return the night charge's floor: none on a high-RCE day run as a normal one.
 
-        A dear day's floor lifts the night to 100 (`MorningChargeFloor`);
-        when `DearDayChoice` picked the normal day, the night charges to the
+        A high-RCE day's floor lifts the night to 100 (`MorningChargeFloor`);
+        when `HighRceDayChoice` picked the normal day, the night charges to the
         T1 reserve alone and the morning sale runs.
         """
         floor = self._morning_charge_floor.get(day)
-        if floor is not None and floor.dear_day and self.dear_day_runs_normal(day):
+        if (
+            floor is not None
+            and floor.high_rce_day
+            and self.high_rce_day_runs_normal(day)
+        ):
             return None
         return floor
 
-    def set_dear_day_choice(self, day: date, choice: DearDayChoice | None) -> bool:
-        """Remember `day`'s dear-day choice (None: not a dear day). True if changed."""
-        if self._dear_day_choice.get(day) == choice:
+    def set_high_rce_day_choice(
+        self, day: date, choice: HighRceDayChoice | None
+    ) -> bool:
+        """Remember `day`'s high-RCE-day choice (None: not a high-RCE day). True if changed."""
+        if self._high_rce_day_choice.get(day) == choice:
             return False
         if choice is None:
-            del self._dear_day_choice[day]
+            del self._high_rce_day_choice[day]
         else:
-            self._dear_day_choice[day] = choice
+            self._high_rce_day_choice[day] = choice
         horizon = day - timedelta(days=1)
-        for old in [d for d in self._dear_day_choice if d < horizon]:
-            del self._dear_day_choice[old]
+        for old in [d for d in self._high_rce_day_choice if d < horizon]:
+            del self._high_rce_day_choice[old]
         return True
 
-    def dear_day_choice_for(self, day: date) -> DearDayChoice | None:
-        return self._dear_day_choice.get(day)
+    def high_rce_day_choice_for(self, day: date) -> HighRceDayChoice | None:
+        return self._high_rce_day_choice.get(day)
 
-    def dear_day_runs_normal(self, day: date) -> bool:
-        """Tell whether `day` is a dear day run as a normal one."""
-        choice = self._dear_day_choice.get(day)
+    def high_rce_day_runs_normal(self, day: date) -> bool:
+        """Tell whether `day` is a high-RCE day run as a normal one."""
+        choice = self._high_rce_day_choice.get(day)
         return choice is not None and choice.chosen == "normal"
 
-    def dear_day_latched(self, day: date) -> str | None:
+    def high_rce_day_latched(self, day: date) -> str | None:
         """Return the variant latched for `day` at its night charge's start, if any."""
-        if self._dear_day_latch is None or self._dear_day_latch[0] != day:
+        if self._high_rce_day_latch is None or self._high_rce_day_latch[0] != day:
             return None
-        return self._dear_day_latch[1]
+        return self._high_rce_day_latch[1]
 
-    def latch_dear_day(self, day: date, variant: str | None) -> bool:
+    def latch_high_rce_day(self, day: date, variant: str | None) -> bool:
         """Latch `day`'s variant (None: clear). True if changed."""
         latch = (day, variant) if variant is not None else None
-        if latch is None and self.dear_day_latched(day) is None:
+        if latch is None and self.high_rce_day_latched(day) is None:
             return False
-        if latch == self._dear_day_latch:
+        if latch == self._high_rce_day_latch:
             return False
-        self._dear_day_latch = latch
+        self._high_rce_day_latch = latch
         return True
 
     def set_t3_peak(self, day: date, plan: T3PeakPlan | None) -> bool:
@@ -1025,7 +1031,7 @@ class BatterySchedule:
             if plan is None or not entry.enabled:
                 return entry.with_enabled(False)
             planned = entry.with_plan(plan.start, plan.end, float(plan.target))
-            if plan.branch is MorningDischargeBranch.DEAR_DAY_SALE:
+            if plan.branch is MorningDischargeBranch.HIGH_RCE_DAY_SALE:
                 # Full power from the pair's start, as the T3 sale: the hours
                 # settle as a whole and the floor is out of reach anyway.
                 return planned.with_behavior(SlotBehavior.IMMEDIATE)
@@ -1123,8 +1129,8 @@ class BatterySchedule:
         source = (
             reserve.source if floor is None else f"{reserve.source}, {floor.describe()}"
         )
-        if self.dear_day_runs_normal(day):
-            source += ", dear day run as a normal one"
+        if self.high_rce_day_runs_normal(day):
+            source += ", high-RCE day run as a normal one"
         return source
 
     def roll_day(self) -> None:
@@ -1173,9 +1179,9 @@ class BatterySchedule:
                 self._evening_day.isoformat() if self._evening_day is not None else None
             ),
             "export_threshold": self._export_threshold,
-            "dear_day_latch": (
-                [self._dear_day_latch[0].isoformat(), self._dear_day_latch[1]]
-                if self._dear_day_latch is not None
+            "high_rce_day_latch": (
+                [self._high_rce_day_latch[0].isoformat(), self._high_rce_day_latch[1]]
+                if self._high_rce_day_latch is not None
                 else None
             ),
             "t3_peak_latch": (
@@ -1261,12 +1267,13 @@ class BatterySchedule:
             except (TypeError, ValueError):
                 evening_day = None
 
-        dear_day_latch: tuple[date, str] | None = None
-        if raw := data.get("dear_day_latch"):
+        high_rce_day_latch: tuple[date, str] | None = None
+        # `dear_day_latch` until 15.12.2026.
+        if raw := data.get("high_rce_day_latch") or data.get("dear_day_latch"):
             try:
-                dear_day_latch = (date.fromisoformat(raw[0]), str(raw[1]))
+                high_rce_day_latch = (date.fromisoformat(raw[0]), str(raw[1]))
             except (TypeError, ValueError, IndexError):
-                dear_day_latch = None
+                high_rce_day_latch = None
 
         t3_peak_latch: T3PeakPlan | None = None
         if raw := data.get("t3_peak_latch"):
@@ -1309,7 +1316,7 @@ class BatterySchedule:
                 if (raw_threshold := data.get("export_threshold")) is not None
                 else None
             ),
-            dear_day_latch=dear_day_latch,
+            high_rce_day_latch=high_rce_day_latch,
             t3_peak_latch=t3_peak_latch,
             night_charge_limit=night_charge_limit,
             evening_all_out=evening_all_out,

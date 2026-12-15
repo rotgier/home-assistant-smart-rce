@@ -37,7 +37,7 @@ if TYPE_CHECKING:
 
 _FLOOR: Final[float] = 10.0
 _FULL: Final[float] = 100.0
-# Battery power without a BMS limit (`dear_day_choice.MAX_KWH_PER_H`).
+# Battery power without a BMS limit (`high_rce_day_choice.MAX_KWH_PER_H`).
 _FULL_PACE_KWH_PER_H: Final[float] = 5.0
 
 

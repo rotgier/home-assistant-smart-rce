@@ -1,7 +1,7 @@
 """The afternoon run's morning veto only when tomorrow morning may sell.
 
 16.11.2026: tomorrow 08:00 at 1536 gross outbid every T2 hour, so the veto
-dropped the whole evening — but 17.11 was a dear workday run as FULL (night to
+dropped the whole evening — but 17.11 was a high-RCE workday run as FULL (night to
 100%, no morning sale), so the energy kept only replaced a T3 night purchase
 (user's decision 17.11.2026).
 """
@@ -10,8 +10,8 @@ from datetime import date, datetime, timezone
 from unittest.mock import MagicMock
 
 from custom_components.smart_rce.application.ems import Ems
-from custom_components.smart_rce.domain.dear_day_choice import DearDayVariant
 from custom_components.smart_rce.domain.grid_export import GridExportManager
+from custom_components.smart_rce.domain.high_rce_day_choice import HighRceDayVariant
 from custom_components.smart_rce.domain.input_state import InputState
 from custom_components.smart_rce.domain.rce import RceDayPrices, RcePrices
 import pytest
@@ -81,13 +81,13 @@ def _day(day: date, gross: tuple[int, ...]) -> RceDayPrices:
 
 def _ems(
     *,
-    choice: DearDayVariant | None,
+    choice: HighRceDayVariant | None,
     workday_tomorrow: bool = True,
     tomorrow_gross: tuple[int, ...] = TOMORROW_GROSS,
 ) -> Ems:
     schedule = MagicMock()
     schedule.export_threshold = 750.0
-    schedule.dear_day_choice_for.return_value = (
+    schedule.high_rce_day_choice_for.return_value = (
         None if choice is None else MagicMock(chosen=choice)
     )
     ems = Ems(
@@ -114,7 +114,7 @@ def _ems(
 
 
 def test_a_full_dear_morning_does_not_veto_the_evening_16_11_2026():
-    plan = _ems(choice=DearDayVariant.FULL).build_evening_plan(for_tomorrow=False)
+    plan = _ems(choice=HighRceDayVariant.FULL).build_evening_plan(for_tomorrow=False)
 
     assert plan is not None
     assert not plan.overruled_by_morning
@@ -122,21 +122,21 @@ def test_a_full_dear_morning_does_not_veto_the_evening_16_11_2026():
 
 
 def test_a_dear_morning_run_as_normal_still_vetoes():
-    plan = _ems(choice=DearDayVariant.NORMAL).build_evening_plan(for_tomorrow=False)
+    plan = _ems(choice=HighRceDayVariant.NORMAL).build_evening_plan(for_tomorrow=False)
 
     assert plan is not None
     assert plan.overruled_by_morning
     assert plan.is_empty
 
 
-def test_the_run_waits_while_the_dear_day_choice_is_not_made():
+def test_the_run_waits_while_the_high_rce_day_choice_is_not_made():
     assert _ems(choice=None).build_evening_plan(for_tomorrow=False) is None
 
 
 @pytest.mark.parametrize(
     ("workday_tomorrow", "tomorrow_gross"),
     [
-        (False, TOMORROW_GROSS),  # a day off: no dear-day choice at all
+        (False, TOMORROW_GROSS),  # a day off: no high-RCE-day choice at all
         (True, (*TOMORROW_GROSS[:12], 700, *TOMORROW_GROSS[13:])),  # 12:00 cheap
     ],
 )

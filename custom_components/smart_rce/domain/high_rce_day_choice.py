@@ -1,8 +1,8 @@
-"""Dear workday: keep the battery full, or run the day as a normal one.
+"""High-RCE workday: keep the battery full, or run the day as a normal one.
 
-A dear day (`cheap_hours.is_dear_day`: no hour from 07:00 to T2 below the
+A high-RCE day (`cheap_hours.is_high_rce_day`: no hour from 07:00 to T2 below the
 export bar) charges the night to 100 and sells nothing in the morning
-(`MorningChargeFloor.DEAR_DAY_CAP`, user's decision 28.10.2026): the sun then
+(`MorningChargeFloor.HIGH_RCE_DAY_CAP`, user's decision 28.10.2026): the sun then
 goes to the grid at a good price all day. When the morning is much dearer than
 the hours the sun refills the battery in, the normal day pays better: the
 night charges to the T1 reserve only and the automatic morning discharge sells
@@ -76,21 +76,21 @@ FULL_SOC: Final[int] = 100
 FLOOR_SOC: Final[int] = int(MIN_SOC_PERCENT)
 
 
-class DearDayVariant(StrEnum):
+class HighRceDayVariant(StrEnum):
     FULL = "full"
     NORMAL = "normal"
     FULL_SALE = "full_sale"
 
 
 @dataclass(frozen=True)
-class DearDayChoice:
-    """Both variants of one dear workday, valued, and the one to run."""
+class HighRceDayChoice:
+    """Both variants of one high-RCE workday, valued, and the one to run."""
 
     day: date
     soc: float
     full: VariantValue
     normal: VariantValue
-    chosen: DearDayVariant
+    chosen: HighRceDayVariant
     full_sale: VariantValue | None = None
     # T3 gain from FULL's level at 13:00 and from the shown sale's.
     t3_gain_zl: float = 0.0
@@ -100,7 +100,7 @@ class DearDayChoice:
     def decide(  # noqa: PLR0913 — the day's inputs
         cls,
         day: date,
-        hours: Sequence[DearDayHour],
+        hours: Sequence[HighRceDayHour],
         *,
         soc: float,
         night_start_hour: int,
@@ -114,7 +114,7 @@ class DearDayChoice:
         top_up_kwh_per_h: float | None = None,
         t2_shortfall_value: float = 0.0,
         t3_gain_at: Callable[[float], float] | None = None,
-    ) -> DearDayChoice:
+    ) -> HighRceDayChoice:
         """Value the variants from `soc` (the battery before the night charge).
 
         `t3_gain_at` — the day's T3 gain from a SoC at 13:00
@@ -124,9 +124,9 @@ class DearDayChoice:
         — zl per kWh the battery is short at T2.
         """
         day_ = _Day(hours, night_start_hour, night_end_hour, s0_hour, t2_hour)
-        full = day_.value(DearDayVariant.FULL, soc, FULL_SOC, (), None)
+        full = day_.value(HighRceDayVariant.FULL, soc, FULL_SOC, (), None)
         normal = day_.value(
-            DearDayVariant.NORMAL, soc, reserve, tuple(sale_hours), sale_target
+            HighRceDayVariant.NORMAL, soc, reserve, tuple(sale_hours), sale_target
         )
 
         def t3(value: VariantValue, fallback: float) -> float:
@@ -152,11 +152,11 @@ class DearDayChoice:
 
         best = max(candidates, key=margin, default=None)
         if best is not None and margin(best) >= 0:
-            chosen = DearDayVariant.FULL_SALE
+            chosen = HighRceDayVariant.FULL_SALE
         elif normal.value_zl - full.value_zl >= MIN_ADVANTAGE_ZL:
-            chosen = DearDayVariant.NORMAL
+            chosen = HighRceDayVariant.NORMAL
         else:
-            chosen = DearDayVariant.FULL
+            chosen = HighRceDayVariant.FULL
         return cls(
             day=day,
             soc=soc,
@@ -195,11 +195,11 @@ class DearDayChoice:
     @property
     def sale_hours(self) -> tuple[int, ...]:
         """The morning hours FULL_SALE sells in when chosen, else ()."""
-        if self.chosen is not DearDayVariant.FULL_SALE or self.full_sale is None:
+        if self.chosen is not HighRceDayVariant.FULL_SALE or self.full_sale is None:
             return ()
         return self.full_sale.sale_hours
 
-    def with_chosen(self, chosen: DearDayVariant) -> DearDayChoice:
+    def with_chosen(self, chosen: HighRceDayVariant) -> HighRceDayChoice:
         """Return the same valuation with the variant latched earlier."""
         return dataclasses.replace(self, chosen=chosen)
 
@@ -245,7 +245,7 @@ class DearDayChoice:
 
 
 @dataclass(frozen=True)
-class DearDayHour:
+class HighRceDayHour:
     """One hour of the day (kWh; zl/kWh gross)."""
 
     surplus_kwh: float
@@ -260,7 +260,7 @@ class _Day:
 
     def __init__(
         self,
-        hours: Sequence[DearDayHour],
+        hours: Sequence[HighRceDayHour],
         night_start_hour: int,
         night_end_hour: int,
         s0_hour: int,
@@ -304,7 +304,7 @@ class _Day:
         out = []
         for hours in sales:
             value = self.value(
-                DearDayVariant.FULL_SALE,
+                HighRceDayVariant.FULL_SALE,
                 soc,
                 FULL_SOC,
                 hours,
@@ -327,7 +327,7 @@ class _Day:
 
     def value(
         self,
-        variant: DearDayVariant,
+        variant: HighRceDayVariant,
         soc: float,
         night_target: int,
         sale_hours: tuple[int, ...],
@@ -408,7 +408,7 @@ class _Day:
 class VariantValue:
     """One variant's day until T2: value against the grid, deposit / cash."""
 
-    key: DearDayVariant
+    key: HighRceDayVariant
     night_target: int
     value_zl: float
     deposit_zl: float
