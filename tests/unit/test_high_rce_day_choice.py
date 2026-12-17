@@ -107,7 +107,7 @@ class TestFullSale:
             FULL_SALE_MIN_ADVANTAGE_ZL,
         )
 
-        assert FULL_SALE_MIN_ADVANTAGE_ZL == {1: 2.4, 2: 5.0}
+        assert FULL_SALE_MIN_ADVANTAGE_ZL == {1: 2.3, 2: 5.0}
 
     def test_each_variant_keeps_the_t3_sale_its_1300_level_allows(self):
         # A one-hour sale leaves charge for T3; the empty pair none.

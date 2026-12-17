@@ -40,7 +40,7 @@ A third variant (user's decision 14.12.2026, ADR-028 pt 3b):
   no sale (07.12.2026), after a one-hour sale it still sells some. The
   top-up runs at the BMS pace (a cold battery: ~2 kWh an hour), and what it
   leaves short of full at T2 beyond `FULL`'s shortfall is valued at the
-  evening's price (as `T3PeakPlan`). One hour wins 2.40 zl better than
+  evening's price (as `T3PeakPlan`). One hour wins 2.30 zl better than
   `FULL` with its T3, the pair 5 zl (`FULL_SALE_MIN_ADVANTAGE_ZL`); the
   better of the two, before `NORMAL` is asked.
 
@@ -69,8 +69,8 @@ ROUND_TRIP: Final[float] = 0.9
 TOP_UP_HOURS: Final[int] = 3
 # User's decision 08.11.2026.
 MIN_ADVANTAGE_ZL: Final[float] = 1.0
-# By the hours sold — user's decisions 14.12.2026 (pair) and 15.12.2026 (one).
-FULL_SALE_MIN_ADVANTAGE_ZL: Final[dict[int, float]] = {1: 2.4, 2: 5.0}
+# By the hours sold — user's decisions 14.12.2026 (pair), 15.12.2026 (one: 2.40) and 17.12.2026 (one: 2.30).
+FULL_SALE_MIN_ADVANTAGE_ZL: Final[dict[int, float]] = {1: 2.3, 2: 5.0}
 CYCLE_COST_PER_KWH: Final[float] = 0.25
 FULL_SOC: Final[int] = 100
 FLOOR_SOC: Final[int] = int(MIN_SOC_PERCENT)
