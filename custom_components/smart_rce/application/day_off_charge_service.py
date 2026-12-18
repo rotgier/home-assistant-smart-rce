@@ -31,7 +31,7 @@ from ..domain.day_off_charge import NONE, DayOffChargeDecision, DayOffHour
 from ..domain.pv_surplus import surplus_window_end
 from ..domain.target_soc import MIN_SOC_PERCENT
 from ..tariff.rates import VAT
-from ..tariff.table import latest_rates
+from ..tariff.table import rates_for
 from ..tariff.zones import zone_for
 
 if TYPE_CHECKING:
@@ -233,7 +233,7 @@ class DayOffChargeService:
         # Positional hour index: a 23/25-hour DST day stays out (S0 applies).
         if profile is None or len(prices) != 24:
             return None
-        rates = latest_rates()
+        rates = rates_for(day)
         out: list[DayOffHour] = []
         for hour in profile.hourly():
             zone = zone_for(datetime.combine(day, time(hour.hour), tzinfo=now.tzinfo))

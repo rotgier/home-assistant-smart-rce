@@ -33,7 +33,7 @@ from ..domain.battery_schedule import SlotKind, T3PeakEvaluation, T3PeakHour, T3
 from ..domain.charge_curve import kwh_per_pp
 from ..domain.evening_plan import EveningPlan
 from ..tariff.rates import VAT, Zone
-from ..tariff.table import latest_rates
+from ..tariff.table import rates_for
 from ..tariff.zones import evening_peak, is_winter, zone_for
 
 if TYPE_CHECKING:
@@ -128,7 +128,7 @@ class T3PeakService:
     def _hours(
         day: date, prices: RceDayPrices, profile: SurplusProfile, now: datetime
     ) -> list[T3PeakHour]:
-        rates = latest_rates()
+        rates = rates_for(day)
         return [
             T3PeakHour(
                 surplus_kwh=profile.total(h * 60, (h + 1) * 60),
@@ -157,7 +157,7 @@ class T3PeakService:
         charge = self._ems.battery_schedule_service.slot(
             "today", SlotKind.CHARGE_AFTERNOON
         )
-        rates = latest_rates()
+        rates = rates_for(day)
         return T3PeakEvaluation.evaluate(
             day,
             hours,

@@ -196,7 +196,7 @@ class TestSeedAcceptance:
         assert report.break_even_rce_gross == pytest.approx(
             report.break_even_rce_net * 1.23
         )
-        assert report.to_dict()["break_even_rce_gross_pln_mwh"] == 626
+        assert report.to_dict()["break_even_rce_gross_pln_mwh"] == 628  # TD 2027 T3
 
     def test_shipped_tariff_table_has_g11_rates_for_every_month(self):
         """Guards a silent data regression, not a code one.

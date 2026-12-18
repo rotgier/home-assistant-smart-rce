@@ -32,11 +32,13 @@ class FlatRates:
 
 
 class Tariff:
-    """Rates over time. Months outside the known range clamp to the nearest edge.
+    """Rates over time. A row applies from its month until the next row.
 
-    Clamping is deliberate: the current month is billed before its invoice
-    arrives, and projections run past the last published tariff. Both must use
-    the closest known rates rather than fail.
+    The table holds one row per tariff change, not one per month, so a month
+    between two rows takes the earlier one. Months past the last row take the
+    last row (the current month is billed before its invoice arrives, and
+    projections run past the last published tariff); months before the first
+    row take the first.
     """
 
     def __init__(
@@ -64,4 +66,6 @@ class Tariff:
         return self._flat.get(self._clamp(month))
 
     def _clamp(self, month: BillingMonth) -> BillingMonth:
-        return min(max(month, self._first), self._last)
+        if month <= self._first:
+            return self._first
+        return max(known for known in self._rates if known <= month)

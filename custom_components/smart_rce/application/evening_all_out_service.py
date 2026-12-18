@@ -26,7 +26,7 @@ from ..domain.battery_schedule import SlotKind
 from ..domain.charge_curve import kwh_per_pp, kwh_to_full, pp_below_full
 from ..domain.evening_all_out import EveningAllOutInputs, EveningHour
 from ..tariff.rates import VAT, Zone
-from ..tariff.table import latest_rates
+from ..tariff.table import rates_for
 from ..tariff.zones import evening_peak, zone_for
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ class EveningAllOutService:
         if profile is None or soc is None:
             return None
         now = self._now()
-        rates = latest_rates()
+        rates = rates_for(day)
         hours = tuple(
             EveningHour(
                 deficit_kwh=profile.deficit(h * 60, (h + 1) * 60),

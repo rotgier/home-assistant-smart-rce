@@ -38,7 +38,7 @@ from ..domain.high_rce_day_choice import (
 from ..domain.pv_surplus import surplus_window_end
 from ..domain.target_soc import MIN_SOC_PERCENT
 from ..tariff.rates import VAT, Zone
-from ..tariff.table import latest_rates
+from ..tariff.table import rates_for
 from ..tariff.zones import evening_peak, zone_for
 
 if TYPE_CHECKING:
@@ -298,7 +298,7 @@ class MorningDischargeService:
         if soc is None or profile is None or reserve is None:
             return None
         night = schedule.slot("today", SlotKind.CHARGE_MORNING_AUTO)
-        rates = latest_rates()
+        rates = rates_for(day)
         hours = []
         for h in range(24):
             zone = zone_for(datetime.combine(day, time(h), tzinfo=now.tzinfo))
