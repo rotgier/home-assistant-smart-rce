@@ -64,6 +64,9 @@ class MorningDischargeService:
         self._clock = clock
         # `T3PeakService.workday_gain_at`; None: FULL gets the live plan's gain.
         self._t3_gain_at = t3_gain_at
+        # The valuation as it stood at the latch. In memory: after a restart
+        # the latched variant comes back from storage, its valuation does not.
+        self._latched_choice: HighRceDayChoice | None = None
 
     @callback
     def refresh(self) -> None:
@@ -289,7 +292,10 @@ class MorningDischargeService:
         Valued from the battery as it is now (the evening's level, before the
         night charge). Latched when the night charge starts: from then on the
         level reflects the choice itself, and a full night recomputed at 06:00
-        would sell at 07:00 what the night just bought.
+        would sell at 07:00 what the night just bought. The valuation is kept
+        from the latch too — after 07:00 the profile covers only the hours
+        still ahead, and a recomputed one drifts (15.12: +0.26 zł at 08:21,
+        +4.05 zł at 11:00 for the same latched choice).
         """
         schedule = self._ems.battery_schedule_service
         state = self._ems.last_input_state
@@ -332,7 +338,11 @@ class MorningDischargeService:
         latched = schedule.high_rce_day_latched(day)
         if latched is None:
             schedule.latch_high_rce_day(day, choice.chosen.value)
+            self._latched_choice = choice
             return choice
+        kept = self._latched_choice
+        if kept is not None and kept.day == day and kept.chosen.value == latched:
+            return kept
         return choice.with_chosen(HighRceDayVariant(latched))
 
     def _t3_gain(self, day: date) -> float:

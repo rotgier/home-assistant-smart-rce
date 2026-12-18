@@ -244,6 +244,7 @@ def _service(
     t3_gain: float = 1000.0,
     pace: float | None = None,
     t3_from_full=None,
+    keep: dict | None = None,
 ):
     """Plan for DAY at `now`; with `tomorrow` the plan for NEXT (same inputs).
 
@@ -295,6 +296,8 @@ def _service(
         ems, surplus or _Surplus(rate), lambda: clock, t3_from_full
     )
     service.refresh()
+    if keep is not None:
+        keep.update(service=service, ems=ems)
     if why:
         return why_none[NEXT if tomorrow else DAY]
     return plans[NEXT if tomorrow else DAY]
@@ -330,6 +333,43 @@ class TestService:
         assert _service(6.0, floor=dear, soc=22.0, now=_at(4, 0), latch=latch) is None
         assert latch == {DAY: "full"}
         assert _service(6.0, floor=dear, soc=99.0, now=_at(6, 30), latch=latch) is None
+
+    def test_after_the_latch_the_valuation_stays_as_it_was_latched(self):
+        # 15.12.2026: the latched choice was revalued all morning on a profile
+        # shrinking to the hours ahead — the sensor and Telegram must show the
+        # valuation the decision was made on.
+        dear = SimpleNamespace(high_rce_day=True, target=100)
+        latch: dict = {}
+        choices: dict = {}
+        keep: dict = {}
+        _service(
+            6.0,
+            floor=dear,
+            soc=22.0,
+            now=_at(4, 0),
+            latch=latch,
+            choices=choices,
+            keep=keep,
+        )
+        latched = choices[DAY]
+        keep["ems"].last_input_state = SimpleNamespace(battery_soc=99.0)
+
+        keep["service"].refresh()
+
+        assert choices[DAY] is latched
+        assert choices[DAY].soc == 22.0
+
+    def test_after_a_restart_the_latched_variant_is_revalued(self):
+        # The valuation lives in memory; the variant comes back from storage.
+        dear = SimpleNamespace(high_rce_day=True, target=100)
+        latch: dict = {DAY: "full"}
+        choices: dict = {}
+        _service(
+            6.0, floor=dear, soc=99.0, now=_at(6, 30), latch=latch, choices=choices
+        )
+
+        assert choices[DAY].chosen is HighRceDayVariant.FULL
+        assert choices[DAY].soc == 99.0
 
     def test_before_the_night_charge_the_choice_follows_the_battery(self):
         dear = SimpleNamespace(high_rce_day=True, target=100)
