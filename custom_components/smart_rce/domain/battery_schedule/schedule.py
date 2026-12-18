@@ -109,6 +109,7 @@ class BatterySchedule:
         evening_day: date | None = None,
         export_threshold: float | None = None,
         high_rce_day_latch: tuple[date, str] | None = None,
+        high_rce_day_valuation: dict[str, Any] | None = None,
         t3_peak_latch: T3PeakPlan | None = None,
         night_charge_limit: tuple[date, float] | None = None,
         evening_all_out: tuple[date, int] | None = None,
@@ -168,6 +169,10 @@ class BatterySchedule:
         # from it would flip a full night into a morning sale of what the
         # night bought. Persisted, so a restart in the morning keeps it.
         self._high_rce_day_latch = high_rce_day_latch
+        # The valuation the latch was made on (`HighRceDayChoice.to_dict`),
+        # kept as data: after 07:00 the profile covers only the hours still
+        # ahead, so a recomputed valuation drifts. Persisted with the latch.
+        self._high_rce_day_valuation = high_rce_day_valuation
         # Today's afternoon T3 sale. Recomputed every minute until its first
         # hour (13:00), then latched — persisted, so a restart in the middle of
         # the afternoon keeps the sale and the split charge window.
@@ -510,15 +515,27 @@ class BatterySchedule:
             return None
         return self._high_rce_day_latch[1]
 
-    def latch_high_rce_day(self, day: date, variant: str | None) -> bool:
-        """Latch `day`'s variant (None: clear). True if changed."""
+    def latch_high_rce_day(
+        self,
+        day: date,
+        variant: str | None,
+        valuation: dict[str, Any] | None = None,
+    ) -> bool:
+        """Latch `day`'s variant and its valuation (None: clear). True if changed."""
         latch = (day, variant) if variant is not None else None
         if latch is None and self.high_rce_day_latched(day) is None:
             return False
         if latch == self._high_rce_day_latch:
             return False
         self._high_rce_day_latch = latch
+        self._high_rce_day_valuation = valuation if latch is not None else None
         return True
+
+    def high_rce_day_valuation(self, day: date) -> dict[str, Any] | None:
+        """Return the valuation `day`'s latch was made on, None when not kept."""
+        if self.high_rce_day_latched(day) is None:
+            return None
+        return self._high_rce_day_valuation
 
     def set_t3_peak(self, day: date, plan: T3PeakPlan | None) -> bool:
         """Remember `day`'s afternoon T3 sale (None: none). True if changed."""
@@ -1184,6 +1201,7 @@ class BatterySchedule:
                 if self._high_rce_day_latch is not None
                 else None
             ),
+            "high_rce_day_valuation": self._high_rce_day_valuation,
             "t3_peak_latch": (
                 self._t3_peak_latch.to_dict()
                 if self._t3_peak_latch is not None
@@ -1275,6 +1293,11 @@ class BatterySchedule:
             except (TypeError, ValueError, IndexError):
                 high_rce_day_latch = None
 
+        raw_valuation = data.get("high_rce_day_valuation")
+        high_rce_day_valuation = (
+            raw_valuation if isinstance(raw_valuation, dict) else None
+        )
+
         t3_peak_latch: T3PeakPlan | None = None
         if raw := data.get("t3_peak_latch"):
             try:
@@ -1317,6 +1340,7 @@ class BatterySchedule:
                 else None
             ),
             high_rce_day_latch=high_rce_day_latch,
+            high_rce_day_valuation=high_rce_day_valuation,
             t3_peak_latch=t3_peak_latch,
             night_charge_limit=night_charge_limit,
             evening_all_out=evening_all_out,

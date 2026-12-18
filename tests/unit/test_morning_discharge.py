@@ -240,11 +240,11 @@ def _service(
     floor=None,
     soc: float | None = 50.0,
     latch: dict | None = None,
+    valuations: dict | None = None,
     choices: dict | None = None,
     t3_gain: float = 1000.0,
     pace: float | None = None,
     t3_from_full=None,
-    keep: dict | None = None,
 ):
     """Plan for DAY at `now`; with `tomorrow` the plan for NEXT (same inputs).
 
@@ -254,12 +254,19 @@ def _service(
     plans: dict = {}
     why_none: dict = {}
     latch = {} if latch is None else latch
+    valuations = {} if valuations is None else valuations
     choices = {} if choices is None else choices
     entry = _auto_discharge()
+
+    def latch_high_rce_day(day, variant, valuation=None):
+        latch[day] = variant
+        valuations[day] = valuation
+
     schedule = SimpleNamespace(
         set_high_rce_day_choice=choices.__setitem__,
         high_rce_day_latched=latch.get,
-        latch_high_rce_day=latch.__setitem__,
+        latch_high_rce_day=latch_high_rce_day,
+        high_rce_day_valuation=valuations.get,
         slot=lambda scope, kind: (
             BatteryScheduleEntry.default_for(kind)
             if kind is SlotKind.CHARGE_MORNING_AUTO
@@ -296,8 +303,6 @@ def _service(
         ems, surplus or _Surplus(rate), lambda: clock, t3_from_full
     )
     service.refresh()
-    if keep is not None:
-        keep.update(service=service, ems=ems)
     if why:
         return why_none[NEXT if tomorrow else DAY]
     return plans[NEXT if tomorrow else DAY]
@@ -335,32 +340,40 @@ class TestService:
         assert _service(6.0, floor=dear, soc=99.0, now=_at(6, 30), latch=latch) is None
 
     def test_after_the_latch_the_valuation_stays_as_it_was_latched(self):
-        # 15.12.2026: the latched choice was revalued all morning on a profile
-        # shrinking to the hours ahead — the sensor and Telegram must show the
-        # valuation the decision was made on.
+        # 15.12.2026: the latched choice was revalued after restarts on a
+        # profile shrinking to the hours ahead — the sensor and Telegram must
+        # show the valuation the decision was made on, restart or not.
         dear = SimpleNamespace(high_rce_day=True, target=100)
         latch: dict = {}
+        valuations: dict = {}
         choices: dict = {}
-        keep: dict = {}
         _service(
             6.0,
             floor=dear,
             soc=22.0,
             now=_at(4, 0),
             latch=latch,
+            valuations=valuations,
             choices=choices,
-            keep=keep,
         )
         latched = choices[DAY]
-        keep["ems"].last_input_state = SimpleNamespace(battery_soc=99.0)
 
-        keep["service"].refresh()
+        # A fresh service (a restart) at 06:30 on a full battery.
+        _service(
+            6.0,
+            floor=dear,
+            soc=99.0,
+            now=_at(6, 30),
+            latch=latch,
+            valuations=valuations,
+            choices=choices,
+        )
 
-        assert choices[DAY] is latched
+        assert choices[DAY] == latched
         assert choices[DAY].soc == 22.0
 
-    def test_after_a_restart_the_latched_variant_is_revalued(self):
-        # The valuation lives in memory; the variant comes back from storage.
+    def test_a_latch_without_its_valuation_is_revalued(self):
+        # A latch stored before 18.12.2026 carries no valuation.
         dear = SimpleNamespace(high_rce_day=True, target=100)
         latch: dict = {DAY: "full"}
         choices: dict = {}

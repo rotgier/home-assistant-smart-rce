@@ -3,8 +3,8 @@
 `seed_history.json` is the settled history handed over once from the standalone
 calculator (ADR-025 #6) — it is validated against actual invoices, so the
 integration replays it rather than re-deriving it. `tariff_table.json` holds the
-per-zone rates read off those invoices; it needs a manual refresh when a new
-tariff takes effect, which `Tariff` tolerates by clamping to the nearest month.
+per-zone rates read off those invoices; a new tariff is a new row, which
+`Tariff` applies from its month until the next row.
 
 Both do blocking file reads — call them from an executor when inside HA.
 """

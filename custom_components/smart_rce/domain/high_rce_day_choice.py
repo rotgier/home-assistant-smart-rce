@@ -225,6 +225,23 @@ class HighRceDayChoice:
             f"próg {self.full_sale_min_advantage_zl:.2f})"
         )
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> HighRceDayChoice:
+        """Rebuild a choice from `to_dict` (the latched valuation, persisted)."""
+        variants = {
+            v.key: v for v in (VariantValue.from_dict(raw) for raw in data["variants"])
+        }
+        return cls(
+            day=date.fromisoformat(data["day"]),
+            soc=float(data["soc"]),
+            full=variants[HighRceDayVariant.FULL],
+            normal=variants[HighRceDayVariant.NORMAL],
+            chosen=HighRceDayVariant(data["chosen"]),
+            full_sale=variants.get(HighRceDayVariant.FULL_SALE),
+            t3_gain_zl=float(data["t3_gain_zl"]),
+            sale_t3_gain_zl=float(data["sale_t3_gain_zl"]),
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "day": self.day.isoformat(),
@@ -422,6 +439,23 @@ class VariantValue:
     short_zl: float = 0.0
     # SoC when the afternoon top-up window opens (13:00): where T3 starts from.
     soc_at_t3: float = FULL_SOC
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> VariantValue:
+        return cls(
+            key=HighRceDayVariant(data["key"]),
+            night_target=int(data["night_target"]),
+            value_zl=float(data["value_zl"]),
+            deposit_zl=float(data["deposit_zl"]),
+            cash_zl=float(data["cash_zl"]),
+            sold_kwh=float(data["sold_kwh"]),
+            top_up_kwh=float(data["top_up_kwh"]),
+            wear_zl=float(data["wear_zl"]),
+            sale_hours=tuple(int(h) for h in data["sale_hours"]),
+            short_kwh=float(data["short_kwh"]),
+            short_zl=float(data["short_zl"]),
+            soc_at_t3=float(data["soc_at_t3"]),
+        )
 
     def to_dict(self) -> dict[str, Any]:
         return {

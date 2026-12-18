@@ -449,10 +449,18 @@ class BatteryScheduleService(Service[BatteryScheduleRepository]):
         return self._repo.schedule.high_rce_day_latched(day)
 
     @callback
-    def latch_high_rce_day(self, day: date, variant: str | None) -> None:
+    def latch_high_rce_day(
+        self,
+        day: date,
+        variant: str | None,
+        valuation: dict[str, Any] | None = None,
+    ) -> None:
         """Latch `day`'s high-RCE-day variant at the night charge's start (persisted)."""
-        if self._repo.schedule.latch_high_rce_day(day, variant):
+        if self._repo.schedule.latch_high_rce_day(day, variant, valuation):
             self._repo.save_if_changed()
+
+    def high_rce_day_valuation(self, day: date) -> dict[str, Any] | None:
+        return self._repo.schedule.high_rce_day_valuation(day)
 
     @property
     def export_threshold(self) -> float:

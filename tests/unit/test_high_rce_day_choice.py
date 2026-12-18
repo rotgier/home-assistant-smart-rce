@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 from datetime import UTC, date, datetime
 
 from custom_components.smart_rce.domain.battery_schedule import (
@@ -242,6 +243,31 @@ class TestSchedule:
         restored = BatterySchedule.from_dict(sch.to_dict())
         assert restored.high_rce_day_latched(DAY) == "full"
         assert restored.high_rce_day_latched(date(2026, 11, 10)) is None
+
+    def test_the_latched_valuation_survives_a_restart(self):
+        # 15.12.2026: after a restart the latched choice was revalued on a
+        # profile of the hours still ahead — the valuation is stored with it.
+        sch = _schedule()
+        choice = _choice(22.0, t3_gain=0.0)
+        sch.latch_high_rce_day(DAY, choice.chosen.value, choice.to_dict())
+
+        restored = BatterySchedule.from_dict(sch.to_dict())
+
+        raw = restored.high_rce_day_valuation(DAY)
+        assert raw is not None
+        assert HighRceDayChoice.from_dict(raw) == dataclasses.replace(
+            choice, soc=round(choice.soc, 1)
+        )
+        assert restored.high_rce_day_valuation(date(2026, 11, 10)) is None
+
+    def test_clearing_the_latch_drops_its_valuation(self):
+        sch = _schedule()
+        choice = _choice(22.0)
+        sch.latch_high_rce_day(DAY, choice.chosen.value, choice.to_dict())
+
+        sch.latch_high_rce_day(DAY, None)
+
+        assert sch.high_rce_day_valuation(DAY) is None
 
     @pytest.mark.parametrize("raw", [None, ["bad"], ["2026-11-09"]])
     def test_a_broken_latch_is_dropped(self, raw):
